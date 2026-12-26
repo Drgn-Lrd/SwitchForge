@@ -5,6 +5,7 @@
  * Wall coordinates: X right, Y up, Z out of the wall.
  */
 import * as THREE from '../../mesh-kit/v0.7.1/lib/three.js';
+import { SWITCHES, KEYSTONE, keystonePorts } from './dims.js';
 
 /** @param {string} name @param {string} [fallback] */
 function cssColor(name, fallback = '#888888') {
@@ -141,8 +142,11 @@ export class Viewer {
         this.wallGroup.add(g);
       }
     }
-    // the switches behind the plate
-    for (const sw of s.switches) this.wallGroup.add(this.switchModel(sw, s.depth));
+    // the switches: a solid body filling each opening back to the wall, and the toggle or rocker
+    this.switchGroup = new THREE.Group();
+    for (const sw of s.switches) this.switchGroup.add(this.switchModel(sw, s.depth));
+    this.switchGroup.visible = this.showSwitches !== false;
+    this.wallGroup.add(this.switchGroup);
     this.setOpen(this.open);
     // the bed
     const bed = new THREE.Mesh(new THREE.PlaneGeometry(s.bed.x, s.bed.y), new THREE.MeshStandardMaterial({ color: cssColor('--raised'), roughness: 1 }));
@@ -162,14 +166,53 @@ export class Viewer {
     }
   }
 
-  /** A plain backing behind the gang's openings, so they read as openings. @param {ViewSwitch} sw @param {number} D plate depth */
+  /**
+   * A switch, roughly: a solid body that fills its opening from the wall to just under the plate's face (so it
+   * reads as solid from any side, with nothing floating), and the toggle lever, rocker or jacks on it.
+   * @param {ViewSwitch} sw @param {number} D plate depth
+   */
   switchModel(sw, D) {
     const g = new THREE.Group();
-    if (sw.kind === 'blank') return g;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(40, 92, 0.6), new THREE.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.9 }));
-    back.position.set(sw.x, 0, Math.max(0.4, D - 3.4));
-    g.add(back);
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.9 });
+    const mat = new THREE.MeshStandardMaterial({ color: 0xf7f6f1, roughness: 0.55 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a2a28, roughness: 0.8 });
+    /** @param {number} w @param {number} h @param {number} z0 @param {number} z1 @param {any} m @param {number} x @param {number} y */
+    const block = (w, h, z0, z1, m, x, y) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, z1 - z0), m);
+      b.position.set(x, y, (z0 + z1) / 2);
+      g.add(b);
+      return b;
+    };
+    const op = /** @type {any} */ (SWITCHES[sw.kind]).opening;
+    if (sw.kind === 'toggle') {
+      block(op.w, op.h, 0, D - 0.3, bodyMat, sw.x, 0);
+      // the lever, from inside the body, set to on (up)
+      const len = 13;
+      const lever = new THREE.Mesh(new THREE.BoxGeometry(6, 4, len), mat);
+      lever.position.z = len / 2;
+      const pivot = new THREE.Group();
+      pivot.position.set(sw.x, 0, D - 2);
+      pivot.rotation.x = -0.6;
+      pivot.add(lever);
+      g.add(pivot);
+    } else if (sw.kind === 'decora') {
+      block(op.w, op.h, 0, D - 0.3, bodyMat, sw.x, 0);
+      // the rocker, its top half pressed in and its bottom half standing out
+      const r = block(op.w - 0.8, op.h - 0.8, D - 0.6, D + 2.4, mat, sw.x, 0);
+      r.rotation.x = -0.035;
+    } else if (sw.kind === 'keystone') {
+      for (const q of keystonePorts(sw.ports ?? 1)) {
+        block(KEYSTONE.w, KEYSTONE.h, 0, D - 0.6, mat, sw.x + q.x, q.y);
+        block(11.5, 9.5, D - 0.65, D - 0.55, dark, sw.x + q.x, q.y + 1.5); // the jack's socket
+      }
+    }
     return g;
+  }
+
+  /** Show or hide the switches, for a clear view through the openings. @param {boolean} on */
+  setShowSwitches(on) {
+    this.showSwitches = on;
+    if (this.switchGroup) this.switchGroup.visible = on;
   }
 
   /** @param {number} t 0 shut to 1 fully open */
