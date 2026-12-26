@@ -232,8 +232,7 @@ export function buildAll(wasm, s, cache = new Map()) {
     }
     stockPlate = cache.get(key);
   }
-  if (latchKinds.has('hook')) info.push({ text: `${latchKinds.has('bump') ? 'On the taller locks, a' : 'A'} hook under the finger tab snaps under a nub on the frame and holds it shut. Pull the tab out a little to open it.`, kind: 'ok' });
-  if (latchKinds.has('bump')) info.push({ text: `${latchKinds.has('hook') ? 'On the low locks, a' : 'A'} small bump under the arm clicks into a dip in the frame and holds it shut; a hook needs more height to flex. Lift the tab to open it.`, kind: 'ok' });
+  if (latchKinds.size) info.push({ text: `Two small nubs on the frame click into dips under the ${pins > 1 ? 'arms and lids' : s.gangs.some((g) => g.lock && (g.kind === 'decora' || g.cover === 'full')) ? 'lid' : 'arm'} and hold ${pins > 1 ? 'them' : 'it'} shut. Lift the tab to open.`, kind: 'ok' });
   if (pins && !s.printPlate) {
     info.push({ text: 'Screws: the plate’s two #6-32 screws go through the lock too, so use screws about 1/8 in (3 mm) longer than the plate’s own. 1/2 in usually works.', kind: 'ok' });
   }

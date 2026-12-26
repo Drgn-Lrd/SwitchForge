@@ -168,15 +168,14 @@ for (const c of combos) {
     const at45 = meshBounds(turnAbout(A, h.point, h.dir, 45));
     assert(at45.max[2] > meshBounds(A).max[2] + 3, 'the arm should swing out from the wall');
     // the latch: a finger hangs below the arm, close to the plate, and its hook sits under the nub
-    if (L.latch.kind === 'hook') assert(meshBounds(A).min[2] < L.latch.hookTop + 0.01 && meshBounds(A).min[2] > 0.2, `latch finger reaches ${meshBounds(A).min[2].toFixed(2)}`);
-    else {
-      // a bump stands under the arm over the frame's free end, and the frame has a dip to take it
-      const [bx, by] = rot2(L.latch.bx, L.yH, L.turn);
-      const probe = wasm.Manifold.cube([1, 1, L.latch.g - 0.05]).translate([bx - 0.5, by - 0.5, o.armHeight - L.latch.g + 0.02]);
+    // the latch: nubs on the frame's top at the free end, and a dip in the arm over each one
+    for (const ny of L.latch.ys) {
+      const [bx, by] = rot2(L.latch.bx, ny, L.turn);
+      const probe = wasm.Manifold.cube([0.6, 0.6, L.latch.g - 0.1]).translate([bx - 0.3, by - 0.3, o.armHeight + 0.03]);
       const SA = solid(A), SB = solid(B);
       const ia = SA.intersect(probe), ib = SB.intersect(probe);
-      assert(ia.volume() > 0.05, 'no latch bump under the arm');
-      assert(ib.volume() < 0.01, 'no dip in the frame for the bump');
+      assert(ib.volume() > 0.01, 'no latch nub on the frame');
+      assert(ia.volume() < 0.001, 'no dip in the arm for the nub');
       for (const m of [SA, SB, ia, ib, probe]) m.delete();
     }
     // a half lid leaves the other half of the rocker uncovered

@@ -32,7 +32,7 @@ import { labelShape, labelSolid } from './label.js';
  * @property {number} strapT strap thickness, mm
  * @property {number} pinBase pin hole in the frame's knuckles (holds the pin), mm
  * @property {number} pinArm pin hole in the arm's knuckle (turns on the pin), mm
- * @property {number} latch how far the latch hook reaches under the frame's nub, mm (0: no latch)
+ * @property {number} latch how far the two latch nubs on the frame stand up into dips under the arm, mm (0: none)
  * @property {'none'|'below'|'above'|'both'} panel label panels on the strap (toggle)
  * @property {number} panelH label panel height, mm
  * @property {'cover'|'plate'} mount cover: on a strap over the plate you have, on its screws;
@@ -113,30 +113,17 @@ export function lockLayout(o) {
   const kb = isArm ? 5 : bandH >= 30 ? 7 : 6;
   const Lh = isArm ? Math.min(bandH + 2 * kb - 2 * GAP_END + 0.6, 2 * Yo - 2) : Math.min(bandH - 4, 50);
   const ak = Lh / 2 - kb - GAP_END; // the arm knuckle runs from yH - ak to yH + ak
-  // latch: a nub on the frame's outer wall at the free end, and a hook on a springy finger under the arm
+  // latch: two small nubs on the frame's top at the free end click into dips under the arm or lid
   const g = Math.max(0, o.latch);
-  /** @type {null | any} */
-  let latch = null;
-  if (g > 0) {
-    const nubP = Math.max(0.9, g + 0.3);
-    const hookP = g + 0.15;
-    const zNb = 0.3 + 0.5 + hookP + 0.15; // low, on the strap's edge where there is one, so the finger is long and springy
-    const hookTop = zNb - 0.15;
-    const hookBot = hookTop - 0.5 - hookP;
-    const Lf = o.armHeight - hookBot;
-    const ft = Math.min(1.8, Math.max(0.9, (0.025 * Lf * Lf) / (1.5 * g)));
-    // a finger shorter than 5 mm is too stiff to snap; a low arm clicks a bump into a dip in the frame instead
-    latch = Lf >= 5
-      ? { kind: 'hook', nubP, zNb, fx: Xo + nubP + 0.15, ft, fw: Math.min(bandH - 2, 14), hookTop, hookP, hookBot }
-      : { kind: 'bump', bx: Xo - o.wall / 2, g };
-  }
-  const hook = latch?.kind === 'hook' ? latch : null;
-  const xEnd = Math.max(Xo + o.reach, hook ? hook.fx + hook.ft + 1.5 : 0);
+  const nd = Math.max(0, bandH / 2 - 2.2);
+  const latch = g > 0 ? { kind: 'nubs', bx: Xo - o.wall / 2, ys: nd > 1.2 ? [yH - nd, yH + nd] : [yH], g } : null;
+  const xEnd = Xo + o.reach;
+  // the raised frame ramps up from the strap (or plate) at 45 degrees, except on the hinge side
+  const ramp = Math.max(0, Math.min(3, o.armHeight - baseZ - 0.3));
   // local footprint of the frame and hinge (and dowel pads on a printed plate)
   const padOut = plate ? PAD_R : 0;
-  const local = [Math.min(axisX - RK - 0.2, -Xo - padOut), Math.min(-Yo - padOut, yH - Lh / 2), Xo + padOut, Math.max(Yo + padOut, yH + Lh / 2)];
+  const local = [Math.min(axisX - RK - 0.2, -Xo - padOut), Math.min(-Yo - Math.max(padOut, ramp), yH - Lh / 2), Xo + Math.max(padOut, ramp), Math.max(Yo + Math.max(padOut, ramp), yH + Lh / 2)];
   const fp = rotBox(local, turn);
-  const latchBox = hook ? rotBox([Xo, yH - hook.fw / 2, hook.fx + hook.ft, yH + hook.fw / 2], turn) : null;
   const half = sw.screwGap / 2;
   /** @type {number[]} */
   let strap;
@@ -154,12 +141,12 @@ export function lockLayout(o) {
     }
   }
   // everything this cover takes up on the plate, latch included, for checking neighbors
-  const reachBox = latchBox ? [Math.min(strap[0], latchBox[0]), strap[1], Math.max(strap[2], latchBox[2]), strap[3]] : strap;
+  const reachBox = strap;
   // the arm's label area on its outer face, in world (gang) coordinates
   const armArea = rotBox([-Xo + 1.7, band[0] + 0.5, xEnd - 0.8, band[1] - 0.5], turn); // 1/2 mm in from the edges (the hinge notches end at -Xo + 1.2)
   const openEnd = rot2(2 * axisX - xEnd, yH, turn); // where the arm's tip lands when open
   const dowels = plate ? [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]].map(([x, y]) => rot2(x, y, turn)) : [];
-  return { sw, turn, lw, lh, Xo, Yo, RK, axisX, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
+  return { sw, turn, lw, lh, Xo, Yo, RK, ramp, axisX, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
 }
 
 /**
@@ -185,7 +172,11 @@ export function buildLock(wasm, o, labels) {
   try {
     // ---------- frame and hinge, built with the hinge on -X, then turned
     const z0 = L.plate ? 0 : baseZ - 0.05;
-    const frameParts = [k.rboxTop(-Xo, -Yo, Xo, Yo, z0, o.armHeight, 2, 0.6)];
+    const rp = L.ramp;
+    const frameBody = rp > 0.2
+      ? k.keep(wasm.Manifold.hull([k.rbox(-Xo, -Yo - rp, Xo + rp, Yo + rp, z0, z0 + 0.01, 2 + rp), k.rboxTop(-Xo, -Yo, Xo, Yo, o.armHeight - 0.6, o.armHeight, 2, 0.4)]))
+      : k.rboxTop(-Xo, -Yo, Xo, Yo, z0, o.armHeight, 2, 0.6);
+    const frameParts = [frameBody];
     for (const s of [-1, 1]) {
       const y0 = s > 0 ? yH + ak + GAP_END : yH - Lh / 2, y1 = s > 0 ? yH + Lh / 2 : yH - ak - GAP_END;
       frameParts.push(k.box([axisX - RK, y0, z0], [-Xo + 0.8, y1, zc]));
@@ -193,11 +184,10 @@ export function buildLock(wasm, o, labels) {
       frameParts.push(k.cylY(axisX, zc, y0, y1, RK));
     }
     if (L.plate) for (const [px, py] of [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]]) frameParts.push(k.cyl(px, py, 0, Math.min(PAD_H, o.armHeight - 0.6), PAD_R));
-    const lt = L.latch?.kind === 'hook' ? L.latch : null;
-    const bump = L.latch?.kind === 'bump' ? L.latch : null;
-    if (lt) {
-      // the nub: flat underneath (the hook catches it), sloped on top (the hook slides over it)
-      frameParts.push(prismY([[Xo - 0.4, lt.zNb], [Xo + lt.nubP, lt.zNb], [Xo + lt.nubP, lt.zNb + 0.6], [Xo - 0.4, lt.zNb + 1.0 + lt.nubP]], yH - lt.fw / 2, yH + lt.fw / 2));
+    const nubs = L.latch;
+    if (nubs) for (const ny of nubs.ys) {
+      const sph = k.sphere(nubs.bx, ny, o.armHeight + nubs.g - 1.0, 1.0);
+      frameParts.push(k.keep(sph.intersect(k.box([nubs.bx - 2, ny - 2, o.armHeight - 0.01], [nubs.bx + 2, ny + 2, o.armHeight + 2]))));
     }
     let frame = k.union(frameParts);
     const cuts = [
@@ -205,7 +195,6 @@ export function buildLock(wasm, o, labels) {
       k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinBase / 2, 1),
     ];
     if (L.plate) for (const [px, py] of [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]]) cuts.push(k.cyl(px, py, -1, DOWEL_DEPTH + 1, o.pinBase / 2));
-    if (bump) cuts.push(k.sphere(bump.bx, yH, o.armHeight - bump.g - 0.1 + 1.2, 1.2)); // the dip the arm's bump clicks into
     frame = k.cut(frame, cuts);
     frame = k.keep(frame.rotate([0, 0, turn]));
 
@@ -239,16 +228,9 @@ export function buildLock(wasm, o, labels) {
     // the knuckle, with a flat top so the arm prints face down, chamfered at the back so it swings low over the strap
     const knuckleTop = prismY([[axisX + 0.01, zc - 0.01], [axisX + 0.01, L.armTop], [axisX - KC, L.armTop], [axisX - RK, zc]], yH - ak, yH + ak);
     const armParts = [tip, root, k.cylY(axisX, zc, yH - ak, yH + ak, RK), knuckleTop];
-    if (lt) {
-      // a springy finger hangs from the arm's free end; its hook snaps under the nub
-      armParts.push(k.box([lt.fx, yH - lt.fw / 2, lt.hookBot], [lt.fx + lt.ft, yH + lt.fw / 2, o.armHeight + 0.01]));
-      armParts.push(prismY([[lt.fx + 0.01, lt.hookTop], [lt.fx - lt.hookP, lt.hookTop], [lt.fx - lt.hookP, lt.hookTop - 0.5], [lt.fx + 0.01, lt.hookTop - 0.5 - lt.hookP]], yH - lt.fw / 2, yH + lt.fw / 2));
-    }
-    if (bump) {
-      const sph = k.sphere(bump.bx, yH, o.armHeight - bump.g + 1.0, 1.0);
-      armParts.push(k.keep(sph.intersect(k.box([bump.bx - 2, yH - 2, o.armHeight - 2], [bump.bx + 2, yH + 2, o.armHeight + 0.01]))));
-    }
     let arm = k.union(armParts);
+    // the dips the frame's nubs click into
+    if (nubs) arm = k.cut(arm, nubs.ys.map((ny) => k.sphere(nubs.bx, ny, o.armHeight + nubs.g + 0.1 - 1.2, 1.2)));
     const notch = [];
     for (const s of [-1, 1]) {
       const y0 = s > 0 ? yH + ak : yH - (Lh / 2 + GAP_END + 0.2), y1 = s > 0 ? yH + Lh / 2 + GAP_END + 0.2 : yH - ak;
