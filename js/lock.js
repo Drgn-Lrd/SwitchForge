@@ -13,7 +13,7 @@
  */
 import { SWITCHES, SCREW } from './dims.js';
 import { makeKit, toMesh, rot2, rotBox } from './geom.js';
-import { labelShape, labelSolid } from './label.js';
+import { labelShape, labelSolid, labelCenter } from './label.js';
 
 /**
  * @typedef {object} LockOptions
@@ -75,6 +75,7 @@ const SLOT_W = 1.7; // the slot it snaps down, a little narrower than the pin
  * @property {number} depth mm
  * @property {'inlay'|'cut'} mode inlay: a separate part in a second color, flush; cut: cut into the face, one color
  * @property {number} maxH tallest the label may be, mm
+ * @property {import('./label.js').LabelAlign} [align] where it sits in its space
  */
 
 /**
@@ -185,7 +186,7 @@ export function lockLayout(o) {
   const latchBox = hook ? rotBox([Xo, yH - hook.fw / 2, hook.fx + hook.ft, yH + hook.fw / 2], turn) : null;
   const reachBox = latchBox ? [Math.min(strap[0], latchBox[0]), strap[1], Math.max(strap[2], latchBox[2]), strap[3]] : strap;
   // the arm's label area on its outer face, in world (gang) coordinates
-  const armArea = rotBox([-Xo + 1.7, band[0] + 0.5, xEnd - 0.8, band[1] - 0.5], turn); // 1/2 mm in from the edges (the hinge notches end at -Xo + 1.2)
+  const armArea = rotBox([-Xo + 1.45, band[0] + 0.25, xEnd - 0.25, band[1] - 0.25], turn); // 1/4 mm in from the edges (the hinge notches end at -Xo + 1.2)
   const openEnd = rot2(2 * axisX - xEnd, yH, turn); // where the arm's tip lands when open
   const dowels = plate ? [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]].map(([x, y]) => rot2(x, y, turn)) : [];
   return { sw, turn, lw, lh, Xo, Yo, RK, ramp, axisX, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
@@ -348,7 +349,7 @@ export function buildLock(wasm, o, labels) {
       const shape = labelShape(spec.text, spec.style, { maxW: A[2] - A[0], maxH: Math.min(spec.maxH, A[3] - A[1]) });
       if (shape) {
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
-        const solid = k.keep(labelSolid(wasm, shape, spec.style, (A[0] + A[2]) / 2, (A[1] + A[3]) / 2, spec.depth + 0.01));
+        const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(A, shape, spec.align), spec.depth + 0.01));
         const placed = k.keep(solid.translate([0, 0, L.armTop - spec.depth]));
         const inArm = k.keep(placed.intersect(arm));
         arm = k.keep(arm.subtract(placed));
@@ -360,11 +361,11 @@ export function buildLock(wasm, o, labels) {
       const spec = labels.panel ?? labels.arm;
       if (!spec?.text.trim()) continue;
       const B = p.box;
-      const m = 2;
-      const inner = p.where === 'below' ? [B[0] + m, B[1] + m, B[2] - m, B[3] - 0.5] : [B[0] + m, B[1] + 0.5, B[2] - m, B[3] - m];
+      const m = 1;
+      const inner = p.where === 'below' ? [B[0] + m, B[1] + m, B[2] - m, B[3] - 0.25] : [B[0] + m, B[1] + 0.25, B[2] - m, B[3] - m];
       const shape = labelShape(spec.text, spec.style, { maxW: inner[2] - inner[0], maxH: Math.min(spec.maxH, inner[3] - inner[1]) });
       if (!shape) continue;
-      const solid = k.keep(labelSolid(wasm, shape, spec.style, (inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2, spec.depth + 0.01));
+      const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(inner, shape, spec.align), spec.depth + 0.01));
       const placed = k.keep(solid.translate([0, 0, o.strapT - spec.depth]));
       const inBase = k.keep(placed.intersect(base));
       base = k.keep(base.subtract(placed));

@@ -53,6 +53,10 @@ line up with every switch box.
 - **Icons:** about 100 picked for switches and ports (cameras, a doorbell camera, bulbs and a smart bulb, lamps, hubs,
   ethernet, HDMI, coax, power, locks, warnings, rooms), and a search through the full Lucide set of about 2,500. In the text an icon shows as
   `{webcam}`.
+- **Size and place:** the letter height slider, or **Max**, which keeps every label as tall as its space allows and
+  follows along as you change the arm, lid or plate sizes. A label never goes past its space; it stays 1/4 mm in from
+  each edge. A 3 by 3 alignment grid, like a spreadsheet's, puts labels left, center or right and top, middle or bottom
+  in their space, and lines up the lines of a two-line label the same way.
 - **Two colors:** each label is its own part, named Label, set to filament 2 in the 3MF, inlaid flush with the face.
   The arm, lid and printed plate print face down, so their labels are on the bed. Or choose **Cut in** for one color.
 

@@ -8,7 +8,7 @@
  */
 import { SWITCHES, SCREW, KEYSTONE, GANG, plateSize, keystonePorts } from './dims.js';
 import { makeKit, toMesh } from './geom.js';
-import { labelShape, labelSolid } from './label.js';
+import { labelShape, labelSolid, labelCenter } from './label.js';
 
 /**
  * @typedef {object} TagOptions
@@ -19,7 +19,7 @@ import { labelShape, labelSolid } from './label.js';
  */
 export const TAG_DEFAULTS = /** @type {TagOptions} */ ({ style: 'joined', hold: 'ring', thick: 1.6, bar: 2.4 });
 
-const EDGE = 0.5; // labels stay 1/2 mm in from every edge
+const EDGE = 0.25; // labels stay 1/4 mm in from every edge
 const RIM = 2.2; // tag material around the screw ring
 
 /**
@@ -86,7 +86,7 @@ export function buildTags(wasm, g, o) {
       if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
       const piece = both ? pieces[0] : pieces.find((p) => p.name === (s > 0 ? 'Top tag' : 'Bottom tag'));
       if (!piece) continue;
-      const solid = k.keep(labelSolid(wasm, shape, spec.style, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, spec.depth + 0.01));
+      const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
       const placed = k.keep(solid.translate([0, 0, o.thick - spec.depth]));
       const inTag = k.keep(placed.intersect(piece.body));
       piece.body = k.keep(piece.body.subtract(placed));

@@ -92,6 +92,9 @@ export const DEFAULT_SETTINGS = {
   font: 'atkinson',
   labelMode: /** @type {'inlay'|'cut'} */ ('inlay'),
   letter: 7,
+  letterMax: false,
+  alignH: /** @type {'left'|'center'|'right'} */ ('center'),
+  alignV: /** @type {'top'|'middle'|'bottom'} */ ('middle'),
   depth: 0.6,
   iconWeight: 2.4,
   thicken: 0.06,
@@ -138,10 +141,12 @@ export function labelSpec(s, text) {
   const lines = t.split('\n').filter((l) => l.trim()).length || 1;
   return {
     text: t,
-    style: { font: s.font, iconWeight: s.iconWeight, thicken: s.thicken, align: 'center' },
+    style: { font: s.font, iconWeight: s.iconWeight, thicken: s.thicken, align: s.alignH },
     depth: s.depth,
     mode: s.labelMode,
-    maxH: s.letter * (1 + (lines - 1) * 1.22),
+    // Max: as tall as the space allows; otherwise the letter height, cut down where the space is smaller
+    maxH: s.letterMax ? 1000 : s.letter * (1 + (lines - 1) * 1.22),
+    align: { h: s.alignH, v: s.alignV },
   };
 }
 

@@ -116,3 +116,15 @@ details.sub label { display: grid; gap: .2rem; font-size: .82rem; color: var(--m
 .flink { margin-left: auto; display: inline-flex !important; align-items: center; gap: .25rem; font-size: .76rem; color: var(--muted); white-space: nowrap; }
 .flink input { accent-color: var(--accent); }
 .item .field select { width: 100%; }
+
+/* letter height Max button and the 3 by 3 alignment grid */
+.mk-btn.tiny { padding: .05rem .5rem; font-size: .76rem; justify-self: start; }
+.mk-btn.tiny[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.align-row { display: flex; align-items: center; gap: .6rem; font-size: .85rem; color: var(--muted); }
+.align-grid { display: grid; grid-template-columns: repeat(3, 1.7rem); grid-template-rows: repeat(3, 1.7rem); gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; }
+.acell { position: relative; border: 1px solid var(--border); background: transparent; border-radius: 3px; cursor: pointer; padding: 0; }
+.acell i { position: absolute; width: 55%; height: 3px; background: var(--muted); border-radius: 2px; box-shadow: 0 5px 0 var(--muted); }
+.acell.a-left i { left: 3px; } .acell.a-center i { left: 22.5%; } .acell.a-right i { right: 3px; }
+.acell.a-top i { top: 3px; } .acell.a-middle i { top: calc(50% - 4px); } .acell.a-bottom i { bottom: 8px; }
+.acell[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.acell[aria-pressed="true"] i { background: var(--text); box-shadow: 0 5px 0 var(--text); }

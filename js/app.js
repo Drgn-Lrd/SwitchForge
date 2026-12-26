@@ -90,6 +90,55 @@ for (const [id, path, outId, fmt] of SLIDERS) {
     schedule();
   });
 }
+// letter height: Max, and moving the slider leaves Max
+{
+  const el = /** @type {HTMLInputElement} */ ($('letter'));
+  const maxBtn = /** @type {HTMLButtonElement} */ ($('letter-max'));
+  const reset = /** @type {HTMLButtonElement} */ ($('o-letter').nextElementSibling);
+  const sync = () => {
+    maxBtn.setAttribute('aria-pressed', String(S.letterMax));
+    reset.hidden = S.letter === DEFAULT_SETTINGS.letter && !S.letterMax;
+    if (S.letterMax) $('o-letter').textContent = 'Max';
+  };
+  syncers.push(sync);
+  el.addEventListener('input', () => { S.letterMax = false; sync(); });
+  reset.addEventListener('click', () => { S.letterMax = false; sync(); });
+  maxBtn.onclick = () => { S.letterMax = !S.letterMax; if (!S.letterMax) $('o-letter').textContent = `${S.letter} mm`; sync(); schedule(); };
+  sync();
+}
+// alignment: a 3 by 3 grid, like a spreadsheet's
+{
+  const grid = $('align');
+  const H = /** @type {const} */ (['left', 'center', 'right']), V = /** @type {const} */ (['top', 'middle', 'bottom']);
+  /** @type {HTMLButtonElement[]} */
+  const cells = [];
+  for (const v of V) for (const h of H) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `acell a-${h} a-${v}`;
+    b.title = `${v === 'middle' ? 'Middle' : v[0].toUpperCase() + v.slice(1)} ${h}`;
+    b.setAttribute('aria-label', b.title);
+    b.append(document.createElement('i'));
+    b.onclick = () => { S.alignH = h; S.alignV = v; sync(); schedule(); };
+    b.dataset.h = h; b.dataset.v = v;
+    cells.push(b);
+    grid.append(b);
+  }
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'freset';
+  reset.textContent = '↺';
+  reset.title = 'Back to the default';
+  reset.setAttribute('aria-label', 'Alignment: back to the default');
+  reset.onclick = () => { S.alignH = DEFAULT_SETTINGS.alignH; S.alignV = DEFAULT_SETTINGS.alignV; sync(); schedule(); };
+  grid.after(reset);
+  const sync = () => {
+    for (const b of cells) b.setAttribute('aria-pressed', String(b.dataset.h === S.alignH && b.dataset.v === S.alignV));
+    reset.hidden = S.alignH === DEFAULT_SETTINGS.alignH && S.alignV === DEFAULT_SETTINGS.alignV;
+  };
+  syncers.push(sync);
+  sync();
+}
 /** A page drop-down or checkbox bound to a setting, with its ↺ button. @param {string} id @param {string} path @param {() => void} [after] */
 function bindStatic(id, path, after) {
   const el = /** @type {HTMLInputElement | HTMLSelectElement} */ ($(id));
@@ -647,8 +696,8 @@ async function rebuild() {
   const maxH = Math.max(3, Math.floor((last.labelRoom ?? 16) * 2) / 2);
   letterEl.max = String(maxH);
   // a setting taller than that is kept (it comes back if the label moves somewhere roomier) but shows as the top
-  letterEl.value = String(Math.min(S.letter, maxH));
-  $('o-letter').textContent = `${Math.min(S.letter, maxH)} mm`;
+  letterEl.value = String(S.letterMax ? maxH : Math.min(S.letter, maxH));
+  $('o-letter').textContent = S.letterMax ? `Max (${maxH} mm)` : `${Math.min(S.letter, maxH)} mm`;
   showLast();
   const res = $('result');
   res.textContent = '';

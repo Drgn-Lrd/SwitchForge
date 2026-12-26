@@ -307,11 +307,41 @@ await test('a lock on a printed plate sits on dowels, with matching holes in the
   M.delete();
 });
 
-await test('the letter height tops out at the arm, 1/2 mm in from each edge', () => {
+await test('the letter height tops out at the arm, 1/4 mm in from each edge', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle')];
   const r = buildAll(wasm, s);
-  assert(Math.abs(/** @type {number} */ (r.labelRoom) - (s.gangs[0].lockSet.armW - 1)) < 0.01, `room ${r.labelRoom}`);
+  assert(Math.abs(/** @type {number} */ (r.labelRoom) - (s.gangs[0].lockSet.armW - 0.5)) < 0.01, `room ${r.labelRoom}`);
+});
+/** The arm label's bounds as it sits on the wall. @param {any} r */
+const armLabelBounds = (r) => {
+  const p = r.parts.find((q) => /arm/.test(q.name));
+  const lab = p.pieces.find((q) => q.filament === 2);
+  const b = meshBounds(lab.wall);
+  return { x0: b.min[0] + p.offset[0], x1: b.max[0] + p.offset[0], y0: b.min[1] + p.offset[1], y1: b.max[1] + p.offset[1] };
+};
+await test('Max makes the label as tall as the arm allows and follows the arm width', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle')];
+  s.gangs[0].armText = 'ON';
+  s.letterMax = true;
+  for (const w of [8, 12]) {
+    s.gangs[0].lockSet.armW = w;
+    const b = armLabelBounds(buildAll(wasm, s));
+    const h = b.y1 - b.y0;
+    assert(h > w - 0.5 - 0.35 && h <= w - 0.5 + 0.02, `arm ${w} mm: label ${h.toFixed(2)} mm tall`);
+  }
+});
+await test('labels line up left, right, top and bottom in their space', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle')];
+  s.gangs[0].armText = 'ON';
+  s.gangs[0].lockSet.armW = 14;
+  s.letter = 5;
+  const at = (/** @type {any} */ h, /** @type {any} */ v) => { s.alignH = h; s.alignV = v; return armLabelBounds(buildAll(wasm, s)); };
+  const c = at('center', 'middle'), l = at('left', 'top'), r = at('right', 'bottom');
+  assert(l.x0 < c.x0 - 2 && r.x1 > c.x1 + 2, `x: left ${l.x0.toFixed(1)}, center ${c.x0.toFixed(1)}, right ${r.x1.toFixed(1)} vs ${c.x1.toFixed(1)}`);
+  assert(l.y1 > c.y1 + 2 && r.y0 < c.y0 - 2, `y: top ${l.y1.toFixed(1)} vs ${c.y1.toFixed(1)}, bottom ${r.y0.toFixed(1)} vs ${c.y0.toFixed(1)}`);
 });
 await test('with a printed plate the label can go on the plate instead of the arm', () => {
   const s = structuredClone(DEFAULT_SETTINGS);

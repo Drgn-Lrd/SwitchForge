@@ -343,6 +343,22 @@ export function simplifyRing(ring, tol) {
 /** @type {Map<string, LabelShape | null>} */
 const cache = new Map();
 
+/** How a label sits in its space: left, center or right, and top, middle or bottom (as seen on the wall). */
+/** @typedef {{ h: 'left'|'center'|'right', v: 'top'|'middle'|'bottom' }} LabelAlign */
+
+/**
+ * The center to give labelSolid so the label sits in box the way align says.
+ * @param {number[]} box [x0, y0, x1, y1] @param {LabelShape} shape @param {LabelAlign} [align]
+ * @returns {[number, number]}
+ */
+export function labelCenter(box, shape, align) {
+  const h = align?.h ?? 'center', v = align?.v ?? 'middle';
+  const w2 = Math.min(shape.width, box[2] - box[0]) / 2, h2 = Math.min(shape.height, box[3] - box[1]) / 2;
+  const cx = h === 'left' ? box[0] + w2 : h === 'right' ? box[2] - w2 : (box[0] + box[2]) / 2;
+  const cy = v === 'top' ? box[3] - h2 : v === 'bottom' ? box[1] + h2 : (box[1] + box[3]) / 2;
+  return [cx, cy];
+}
+
 /**
  * Build the outlines of a label that fits in a box.
  * @param {string} text

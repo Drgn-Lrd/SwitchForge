@@ -6,7 +6,7 @@
  */
 import { SWITCHES, SCREW, plateSize, gangCenters, GANG, KEYSTONE, keystonePorts } from './dims.js';
 import { makeKit, toMesh } from './geom.js';
-import { labelShape, labelSolid } from './label.js';
+import { labelShape, labelSolid, labelCenter } from './label.js';
 
 /**
  * @typedef {object} PlateOptions
@@ -42,10 +42,10 @@ export const PLATE_DEFAULTS = { size: 'standard', depth: 5.5, face: 2.6, skirt: 
  */
 export function gangLabelBox(g, cx, n, o) {
   const P = plateSize(n, o.size);
-  const halfW = n === 1 ? P.w / 2 - o.chamfer - 2.5 : GANG / 2 - 2.5;
+  const halfW = n === 1 ? P.w / 2 - o.chamfer - 0.25 : GANG / 2 - 0.25;
   const x0 = cx - halfW, x1 = cx + halfW;
   const sw = SWITCHES[g.kind];
-  const edge = P.h / 2 - o.chamfer - 2.5;
+  const edge = P.h / 2 - o.chamfer - 0.25;
   let y0, y1;
   if (g.kind === 'blank') {
     const r = sw.screwGap / 2 - SCREW.head / 2 - 2.5;
@@ -74,7 +74,7 @@ export function gangLabelBox(g, cx, n, o) {
  */
 export function portLabelBoxes(g, cx, n, o) {
   const P = plateSize(n, o.size);
-  const halfW = n === 1 ? P.w / 2 - o.chamfer - 2.5 : GANG / 2 - 2.5;
+  const halfW = n === 1 ? P.w / 2 - o.chamfer - 0.25 : GANG / 2 - 0.25;
   return keystonePorts(g.ports ?? 1).map((q) => {
     const side = q.col === 0 ? (g.portSide === 'left' ? -1 : 1) : q.col;
     const inner = q.x + side * (KEYSTONE.w / 2 + o.jackFit / 2 + 1.5);
@@ -152,7 +152,7 @@ export function buildPlate(wasm, gangs, o) {
       const shape = labelShape(spec.text, spec.style, { maxW: box[2] - box[0], maxH: Math.min(spec.maxH, box[3] - box[1]) });
       if (!shape) return;
       if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
-      const solid = k.keep(labelSolid(wasm, shape, spec.style, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, spec.depth + 0.01));
+      const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
       const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
       const inPlate = k.keep(placed.intersect(plate));
       plate = k.keep(plate.subtract(placed));
@@ -182,7 +182,7 @@ export function buildPlate(wasm, gangs, o) {
         const shape = labelShape(spec.text, spec.style, { maxW: box[2] - box[0], maxH: Math.min(spec.maxH, box[3] - box[1]) * scale });
         if (!shape) return;
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
-        const solid = k.keep(labelSolid(wasm, shape, spec.style, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, spec.depth + 0.01));
+        const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
         const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
         const inPlate = k.keep(placed.intersect(plate));
         plate = k.keep(plate.subtract(placed));
@@ -203,7 +203,7 @@ export function buildPlate(wasm, gangs, o) {
         if (!shape) return;
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
         if (shape.height < 3) notes.push(`Gang ${i + 1}: the label ${j === 0 ? 'above' : 'below'} the ports comes out under 3 mm tall; fewer words print sharper.`);
-        const solid = k.keep(labelSolid(wasm, shape, spec.style, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, spec.depth + 0.01));
+        const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
         const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
         const inPlate = k.keep(placed.intersect(plate));
         plate = k.keep(plate.subtract(placed));

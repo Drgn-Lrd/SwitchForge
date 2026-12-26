@@ -87,8 +87,12 @@
             <option value="cut">Cut in, one color</option>
           </select>
         </label>
-        <label>Letter height <output id="o-letter"></output><input id="letter" type="range" min="3" max="30" step="0.5" value="7"></label>
-        <p class="small mk-muted">Goes as tall as the arm, lid or plate spot the label is on, with 1/2 mm to spare at each edge of an arm or lid.</p>
+        <label>Letter height <output id="o-letter"></output> <button type="button" id="letter-max" class="mk-btn tiny" aria-pressed="false" title="As tall as each label's space allows, and it stays that way when sizes change">Max</button><input id="letter" type="range" min="3" max="30" step="0.5" value="7"></label>
+        <p class="small mk-muted">A label never goes past its space: the arm, lid, tag or plate spot it's on, 1/4 mm in from each edge. Max keeps every label as tall as its space allows, growing or shrinking as you change sizes.</p>
+        <div class="align-row">
+          <span>Alignment</span>
+          <div id="align" class="align-grid" role="group" aria-label="Where labels sit in their space"></div>
+        </div>
         <label>Depth <output id="o-depth"></output><input id="depth" type="range" min="0.4" max="1.2" step="0.2" value="0.6"></label>
         <label>Icon line weight <output id="o-iconw"></output><input id="iconw" type="range" min="1.5" max="3.5" step="0.1" value="2.4"></label>
         <label>Thicken thin lines <output id="o-thicken"></output><input id="thicken" type="range" min="0" max="0.3" step="0.02" value="0.06"></label>
@@ -122,7 +126,7 @@
 
 <footer class="foot small mk-muted">
   <span>SwitchForge by Drgn_Lrd. Runs in your browser; nothing is uploaded. Icons by Lucide; emoji from Noto Emoji.</span>
-  <span data-site-version data-name="SwitchForge" data-version="0.6.0" data-updated="2026-12-26T19:35:00Z"></span>
+  <span data-site-version data-name="SwitchForge" data-version="0.7.0" data-updated="2026-12-26T19:51:00Z"></span>
   <span id="status"></span>
 </footer>
 <script type="module" src="js/app.js"></script>
