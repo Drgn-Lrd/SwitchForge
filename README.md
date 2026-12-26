@@ -25,6 +25,10 @@ It runs entirely in your browser: nothing is uploaded.
   keystone jack, with a label beside each port (like IN and OUT) and one for the whole gang. The openings are the
   standard 14.9 × 19.2 mm keystone cutout, and the plate is thinned to 1.8 mm around each one so the jack's clips reach
   over it (both are sliders). Keystone and blank gangs use box-mount screws, 3-9/32 in (83.3 mm) apart.
+- **Keystone tags for the plate you have:** without printing a plate, a keystone gang can get a tag above the ports
+  and a tag below them, as one piece joined by bars that run beside the ports (that keeps both centered) or as two
+  separate tags. Each tag reaches out to the plate's screw and either rings the screw head (stick it on with tape or
+  glue) or has a hole the screw goes through.
 
 Lock covers use the wall plate's two standard screw holes (2-3/8 in apart for toggle, 3-13/16 in for Decora), so they
 line up with every switch box.
@@ -54,6 +58,12 @@ so they print without supports. Every size is a slider, and the latch's grip is 
   filament from the file; if a slicer doesn't, set the Label part's filament by hand.
 - Screws: on the plate you have, its #6-32 screws go through the lock's strap as well, so use screws about 1/8 in (3 mm) longer than
   the plate's own. 1/2 in usually works.
+
+## Version
+
+The foot of the page shows the version and when it was last updated, and says whether a newer one is out (it reads
+`version.json` fresh each time). Each release bumps `data-version` and `data-updated` in `index.html` and `version.json`
+together; a test checks that they match.
 
 ## How it's built
 

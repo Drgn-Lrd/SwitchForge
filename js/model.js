@@ -6,12 +6,17 @@
 import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE } from './dims.js';
 import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from './plate.js';
+import { buildTags, TAG_DEFAULTS } from './tags.js';
 
 /**
  * @typedef {object} GangChoice
  * @property {'toggle'|'decora'|'blank'|'keystone'} kind
  * @property {number} ports keystone ports: 1, 2, 3, 4 or 6
  * @property {string[]} portTexts a label for each keystone port
+ * @property {'joined'|'separate'|'none'} tags keystone on the plate you have: tags above and below the ports
+ * @property {'ring'|'screw'} tagHold tags ring the screw heads (stuck on) or the screws go through them
+ * @property {string} tagTop label on the top tag
+ * @property {string} tagBottom label on the bottom tag
  * @property {'right'|'left'} portSide where a single column's port labels go
  * @property {boolean} lock
  * @property {'left'|'right'} hinge
@@ -34,6 +39,7 @@ export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} 
   return {
     kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'left', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
     plateText: '', labelOn: 'lock', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
+    tags: 'joined', tagHold: 'ring', tagTop: 'Internet {house-wifi}', tagBottom: '',
   };
 }
 
@@ -45,6 +51,8 @@ export function upgradeGang(g) {
   if (out.hinge !== 'left' && out.hinge !== 'right') out.hinge = 'left';
   if (!['arm', 'full', 'top', 'bottom'].includes(out.cover)) out.cover = d.cover;
   if (out.labelOn !== 'plate') out.labelOn = 'lock';
+  if (!['joined', 'separate', 'none'].includes(out.tags)) out.tags = 'joined';
+  if (out.tagHold !== 'screw') out.tagHold = 'ring';
   while (out.portTexts.length < 6) out.portTexts.push('');
   return out;
 }
@@ -138,7 +146,22 @@ export function buildAll(wasm, s, cache = new Map()) {
   let pins = 0;
   s.gangs.forEach((g, i) => {
     covered.push(null);
-    if (g.kind === 'keystone' && !s.printPlate) info.push({ text: `${tag(i)}Keystone ports print as part of a wall plate; tick Print a new wall plate to make one.`, kind: 'wip' });
+    if (g.kind === 'keystone' && !s.printPlate) {
+      if (g.tags === 'none') return;
+      const res = buildTags(wasm, { ports: g.ports, n, size: s.plateSize, top: labelSpec(s, g.tagTop), bottom: labelSpec(s, g.tagBottom) }, { ...TAG_DEFAULTS, style: g.tags === 'separate' ? 'separate' : 'joined', hold: g.tagHold });
+      for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
+      if (res.layout.labH >= 3) room.push(res.layout.labH);
+      const label = n > 1 ? ` (gang ${i + 1})` : '';
+      for (const p of res.parts) {
+        parts.push({ ...p, offset: [xs[i], 0, depth] });
+        out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
+      }
+      if (!res.parts.length) info.push({ text: `${tag(i)}Type a label for the top or bottom tag to make one.`, kind: 'wip' });
+      else info.push({ text: `${tag(i)}${g.tags === 'separate' ? (res.parts.length > 1 ? 'Top and bottom tags' : res.parts[0].name) : 'One keystone tag, top and bottom joined by bars beside the ports'}, ${TAG_DEFAULTS.thick} mm thick, for the plate you have. ${g.tagHold === 'ring'
+        ? `A ring around each screw head holds ${g.tags === 'separate' && res.parts.length > 1 ? 'them' : 'it'} in place; stick ${g.tags === 'separate' && res.parts.length > 1 ? 'them' : 'it'} on with double-sided tape or a little glue.`
+        : `The plate’s screws go through ${g.tags === 'separate' && res.parts.length > 1 ? 'the tags' : 'it'}, so use screws about 1/16 in (2 mm) longer if yours are short.`}`, kind: 'ok' });
+      return;
+    }
     if (g.kind === 'blank' || g.kind === 'keystone' || !g.lock) return;
     const o = lockOptions(s, g);
     const onLock = !(s.printPlate && g.labelOn === 'plate');

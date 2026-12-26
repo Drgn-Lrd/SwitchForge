@@ -177,9 +177,16 @@ function renderGangs() {
     }));
     if (g.kind === 'keystone') {
       if (!S.printPlate) {
+        card.append(selectField('Ports on your plate', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']], String(g.ports), (v) => { g.ports = Number(v); }));
+        card.append(selectField('Tags for your plate', [['joined', 'Top and bottom, joined by bars beside the ports'], ['separate', 'Separate top and bottom tags'], ['none', 'No tags']], g.tags, (v) => { g.tags = /** @type {any} */ (v); }));
+        if (g.tags !== 'none') {
+          card.append(selectField('Held on by', [['ring', 'A ring around each screw head, with tape or glue'], ['screw', 'The plate’s screws, through a hole']], g.tagHold, (v) => { g.tagHold = /** @type {any} */ (v); }));
+          card.append(textField('Top tag', g.tagTop, (v) => { g.tagTop = v; }, 'Internet {house-wifi}', LABEL_PICKS));
+          card.append(textField('Bottom tag', g.tagBottom, (v) => { g.tagBottom = v; }, g.tags === 'joined' ? 'Leave empty for a plain bottom tag' : 'Leave empty for no bottom tag'));
+        }
         const p = document.createElement('p');
         p.className = 'small mk-muted';
-        p.textContent = 'Keystone ports print as part of a wall plate: tick Print a new wall plate above.';
+        p.textContent = 'For a label beside each port, tick Print a new wall plate above.';
         card.append(p);
       } else {
         card.append(selectField('Ports', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']], String(g.ports), (v) => { g.ports = Number(v); }));
@@ -358,7 +365,7 @@ function schedule() {
 async function rebuild() {
   if (!wasm) return;
   // icons from the full set that aren't loaded yet
-  const tokens = S.gangs.flatMap((g) => [g.armText, g.panelText, g.plateText, ...(g.portTexts ?? [])].flatMap((t) => iconTokens(t || '')));
+  const tokens = S.gangs.flatMap((g) => [g.armText, g.panelText, g.plateText, g.tagTop, g.tagBottom, ...(g.portTexts ?? [])].flatMap((t) => iconTokens(t || '')));
   if (tokens.some((t) => !isBuiltIn(t)) && !allLoaded()) {
     try { await loadAllIcons(); } catch { /* the label will say the icon is unknown */ }
   }

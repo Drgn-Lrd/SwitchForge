@@ -283,6 +283,45 @@ await test('with a printed plate the label can go on the plate instead of the ar
   assert(arm.pieces.length === 1, 'the arm still has a label');
   if (NC) assert(plate.pieces.some((p) => p.filament === 2), 'no label on the plate');
 });
+for (const ports of [1, 2, 3, 4, 6]) {
+  for (const tags of /** @type {('joined'|'separate')[]} */ (['joined', 'separate'])) {
+    await test(`keystone tags for the plate you have: ${ports} port${ports > 1 ? 's' : ''}, ${tags}`, () => {
+      const s = structuredClone(DEFAULT_SETTINGS);
+      s.gangs = [Object.assign(newGang('keystone'), { ports, tags, tagBottom: 'TV' })];
+      const r = buildAll(wasm, s);
+      const tagParts = r.parts.filter((p) => /tag/i.test(p.name));
+      assert(tagParts.length === (tags === 'joined' ? 1 : 2), `${tagParts.length} tag parts`);
+      const plate = /** @type {any} */ (r.stockPlate).pieces[0].wall;
+      for (const p of tagParts) {
+        const body = p.pieces[0].wall;
+        const m = solid(body);
+        assert(m.status() === 'NoError' && m.volume() > 0, 'not a closed solid');
+        m.delete();
+        const b = meshBounds(body);
+        assert(Math.abs(b.min[2]) < 0.01, 'tag not flat on the plate');
+        // the ports stay open
+        for (const q of keystonePorts(ports)) {
+          const win = wasm.Manifold.cube([KEYSTONE.w - 0.2, KEYSTONE.h - 0.2, 10]).translate([q.x - KEYSTONE.w / 2 + 0.1, q.y - KEYSTONE.h / 2 + 0.1, -1]);
+          const M = solid(body);
+          const i = M.intersect(win);
+          assert(i.volume() < 0.01, 'a tag covers a port');
+          M.delete(); i.delete(); win.delete();
+        }
+        // the screw heads stay clear (ring) and the tag stays on the plate's face
+        const pb = meshBounds(plate);
+        assert(b.max[1] < pb.max[1] - 5 && b.min[1] > pb.min[1] + 5, 'tag runs off the plate');
+        const pr = meshBounds(p.pieces[0].print);
+        assert(Math.abs(pr.min[2]) < 0.01, 'tag does not sit on the bed');
+      }
+    });
+  }
+}
+await test('the page and version.json name the same version', () => {
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const j = JSON.parse(readFileSync(new URL('../version.json', import.meta.url), 'utf8'));
+  const v = /data-version="([^"]+)"/.exec(html)?.[1], u = /data-updated="([^"]+)"/.exec(html)?.[1];
+  assert(v === j.version && u === j.updated, `page ${v} ${u}, version.json ${j.version} ${j.updated}`);
+});
 console.log('Printed plates');
 for (const size of /** @type {('standard'|'midway'|'jumbo')[]} */ (['standard', 'midway', 'jumbo'])) {
   for (const kinds of /** @type {('toggle'|'decora'|'blank')[][]} */ ([['toggle'], ['decora'], ['blank'], ['toggle', 'decora'], ['decora', 'toggle', 'blank', 'toggle']])) {

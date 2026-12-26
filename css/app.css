@@ -82,7 +82,7 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .icon-btn svg { width: 28px; height: 28px; }
 .icon-btn span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.foot { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 1rem .5rem; }
+.foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3rem 1rem; padding: .35rem 1rem .5rem; }
 
 @media (max-width: 1000px) {
   body { height: auto; overflow: auto; }
