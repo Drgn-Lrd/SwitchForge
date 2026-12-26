@@ -924,10 +924,42 @@ async function rebuild() {
     const li = document.createElement('li');
     li.className = i.kind;
     li.textContent = i.text;
+    if (i.fixes?.length) {
+      const row = document.createElement('div');
+      row.className = 'fixes';
+      for (const f of i.fixes) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mk-btn tiny';
+        b.textContent = f.label;
+        b.onclick = () => applyFix(f);
+        row.append(b);
+      }
+      li.append(row);
+    }
     res.append(li);
   }
   /** @type {HTMLButtonElement} */ ($('btn-export')).disabled = !last.out.length;
   $('status').textContent = `Built in ${Math.round(performance.now() - t0)} ms`;
+}
+
+/**
+ * A fix offered for two locks that get in each other's way. A setting it changes is set on that gang alone, so
+ * Same on all doesn't carry it to the neighbor too.
+ * @param {{ set?: { gang: number, key: string, where: 'gang'|'lock', value: any }[], ignore?: string, unignore?: string }} f
+ */
+function applyFix(f) {
+  for (const c of f.set ?? []) {
+    const g = S.gangs[c.gang];
+    if (!g) continue;
+    const key = `${c.where}.${c.key}`;
+    if (!g.unsync.includes(key)) g.unsync.push(key);
+    if (c.where === 'lock') /** @type {any} */ (g.lockSet)[c.key] = c.value; else /** @type {any} */ (g)[c.key] = c.value;
+  }
+  if (f.ignore && !S.ignoreClash.includes(f.ignore)) S.ignoreClash.push(f.ignore);
+  if (f.unignore) S.ignoreClash = S.ignoreClash.filter((p) => p !== f.unignore);
+  renderGangs();
+  schedule();
 }
 
 function showLast() {

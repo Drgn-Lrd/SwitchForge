@@ -307,6 +307,29 @@ await test('more than 4 gangs show as faceplates of 4, stacked on one center lin
     assert(!r.info.some((i) => /run into|opens onto gang 5/.test(i.text) && /gangs 4 and 5|gang 4's/.test(i.text)), 'gangs on different plates checked against each other');
   }
 });
+await test('locks that clash get a red warning with fixes, and can be marked as on different faceplates', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('decora'), newGang('decora')];
+  s.gangs.forEach((g) => { g.armText = ''; });
+  const r = buildAll(wasm, s);
+  const w = r.info.find((i) => /run into/.test(i.text));
+  assert(w && w.kind === 'warn' && w.fixes?.some((f) => f.set?.[0].key === 'hinge') && w.fixes?.some((f) => f.ignore === '1-2'), JSON.stringify(w));
+  const fix = /** @type {any} */ (w).fixes.find((/** @type {any} */ f) => f.set);
+  for (const c of fix.set) /** @type {any} */ (s.gangs[c.gang])[c.key] = c.value;
+  assert(!buildAll(wasm, s).info.some((i) => i.kind === 'warn' || i.kind === 'caution'), 'still a warning after the fix');
+  s.gangs[0].hinge = 'right';
+  s.ignoreClash = ['1-2'];
+  const r3 = buildAll(wasm, s);
+  assert(!r3.info.some((i) => i.kind === 'warn') && r3.info.some((i) => /checks between gangs 1 and 2 are off/.test(i.text)), 'ignore did not stick');
+});
+await test('two toggle locks side by side open to 90 degrees without touching, whichever way they hinge', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  for (const [h1, h2] of [['right', 'left'], ['left', 'right'], ['right', 'right']]) {
+    s.gangs = [Object.assign(newGang('toggle'), { hinge: h1, armText: '' }), Object.assign(newGang('toggle'), { hinge: h2, armText: '' })];
+    const r = buildAll(wasm, s);
+    assert(!r.info.some((i) => i.kind === 'warn' || i.kind === 'caution'), `${h1}/${h2}: ${r.info.filter((i) => i.kind !== 'ok').map((i) => i.text).join(' | ')}`);
+  }
+});
 await test('a lock on a printed plate sits on dowels, with matching holes in the plate', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle')];

@@ -112,6 +112,8 @@ export const DEFAULT_SETTINGS = {
   plateSize: /** @type {'standard'|'midway'|'jumbo'} */ ('standard'),
   printPlate: false,
   plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
+  /** neighbor pairs (like '1-2', gang numbers) whose clash checks are off: they go on different faceplates */
+  ignoreClash: /** @type {string[]} */ ([]),
 };
 /** @typedef {typeof DEFAULT_SETTINGS} Settings */
 
@@ -192,6 +194,37 @@ export function labelSpec(g, text) {
 }
 
 /**
+ * Do two neighbor locks get in each other's way when opened to 90 degrees?
+ * @param {any} wasm
+ * @param {{ x: number, base: any, arm: any, axis: any }} a @param {{ x: number, base: any, arm: any, axis: any }} b
+ */
+function clashCheck(wasm, a, b) {
+  /** @type {any[]} */
+  const made = [];
+  const keep = (/** @type {any} */ m) => { made.push(m); return m; };
+  const solid = (/** @type {any} */ mesh, /** @type {number} */ x) => keep(keep(new wasm.Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(mesh.positions), triVerts: new Uint32Array(mesh.indices) }))).translate([x, 0, 0]));
+  /** the arm turned out from the wall about its hinge */
+  const open = (/** @type {any} */ q, /** @type {number} */ deg) => {
+    const [px, py, pz] = q.axis.point;
+    const m = solid(q.arm, 0);
+    const turned = keep(keep(keep(m.translate([-px, -py, -pz])).rotate([0, deg * Math.sign(q.axis.dir[1] || 1), 0])).translate([q.x + px, py, pz]));
+    return turned;
+  };
+  const touches = (/** @type {any} */ m1, /** @type {any} */ m2) => keep(m1.intersect(m2)).volume() > 0.5;
+  try {
+    const aOpen = open(a, 90), bOpen = open(b, 90);
+    const aBase = solid(a.base, a.x), bBase = solid(b.base, b.x), aArm = solid(a.arm, a.x), bArm = solid(b.arm, b.x);
+    return {
+      aBlocked: touches(aOpen, bBase) || touches(aOpen, bArm),
+      bBlocked: touches(bOpen, aBase) || touches(bOpen, aArm),
+      bothOpen: touches(aOpen, bOpen),
+    };
+  } finally {
+    for (const m of made) { try { m.delete(); } catch { /* already gone */ } }
+  }
+}
+
+/**
  * @param {any} wasm @param {Settings} s
  * @param {Map<string, any>} [cache] keeps the stock plate between rebuilds
  */
@@ -201,7 +234,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   const xs = lay.gangs.map((q) => q.x), ys = lay.gangs.map((q) => q.y);
   const P = plateSize(n, s.plateSize);
   const depth = s.printPlate ? s.plate.depth : STOCK_PLATE_DEPTH;
-  /** @type {{ text: string, kind: 'ok'|'warn'|'wip' }[]} */
+  /** @type {{ text: string, kind: 'ok'|'warn'|'wip'|'caution', fixes?: any[] }[]} */
   const info = [];
   const tag = (/** @type {number} */ i) => (n > 1 ? `Gang ${i + 1}: ` : '');
   /** @type {import('./viewer.js').ViewPart[]} */
@@ -210,7 +243,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   const out = [];
   /** @type {(number[] | null)[]} */
   const covered = [];
-  /** @type {{ i: number, plate: number, box: number[], reach: number[] }[]} */
+  /** @type {{ i: number, plate: number, box: number[], reach: number[], hinge: string, reachMm: number, x: number, base: any, arm: any, axis: any }[]} */
   /** @type {number[][][]} */
   const dowels = s.gangs.map(() => []);
   const strapBoxes = [];
@@ -249,7 +282,9 @@ export function buildAll(wasm, s, cache = new Map()) {
     if (L.latch?.shallow) shallow = true;
     if (onLock && g.armText.trim()) rooms[i].push(L.armArea[3] - L.armArea[1]);
     for (const p of L.panels) if ((g.panelText || g.armText).trim()) rooms[i].push(p.box[3] - p.box[1] - 2.5);
-    strapBoxes.push({ i, plate: lay.gangs[i].plate, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]] });
+    const armPart = res.parts.find((q) => q.role === 'arm'), basePart = res.parts.find((q) => q.role === 'base');
+    strapBoxes.push({ i, plate: lay.gangs[i].plate, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]],
+      hinge: o.hinge, reachMm: o.reach, x: xs[i], base: basePart?.pieces[0].wall, arm: armPart?.pieces[0].wall, axis: armPart?.hinge });
     dowels[i] = L.dowels.map(([x, y]) => [xs[i] + x, y]);
     const label = n > 1 ? ` (gang ${i + 1})` : '';
     for (const p of res.parts) {
@@ -266,11 +301,47 @@ export function buildAll(wasm, s, cache = new Map()) {
       : `${tag(i)}${SWITCHES[g.kind].name} lock: a base and ${lid}. ${pinText}`, kind: 'ok' });
 
   });
-  // neighbors: covers that touch when closed (an arm opened past 90 degrees resting on the next one is no problem)
-  for (const a of strapBoxes) for (const b of strapBoxes) {
-    if (b.i !== a.i + 1 || b.plate !== a.plate) continue;
-    const over = Math.max(a.reach[2] - b.box[0], a.box[2] - b.reach[0]);
-    if (over > 0.01) info.push({ text: `The locks on gangs ${a.i + 1} and ${b.i + 1} run into each other by ${over.toFixed(1)} mm. Try one hinge on the other side.`, kind: 'warn' });
+  // neighbors on the same plate: locks that run into each other closed (red), a lid that can't open to 90 degrees
+  // past its neighbor (red), and two that can each open but not both at once (yellow). Past 90 degrees doesn't matter.
+  const ignored = new Set(s.ignoreClash ?? []);
+  for (const a of strapBoxes) {
+    const b = strapBoxes.find((q) => q.i === a.i + 1 && q.plate === a.plate);
+    if (!b) continue;
+    const pair = `${a.i + 1}-${b.i + 1}`;
+    const names = `gangs ${a.i + 1} and ${b.i + 1}`;
+    if (ignored.has(pair)) {
+      info.push({ text: `The checks between ${names} are off, since you said they go on different faceplates.`, kind: 'wip', fixes: [{ label: 'Check them again', unignore: pair }] });
+      continue;
+    }
+    const lidOf = (/** @type {number} */ i) => (s.gangs[i].kind === 'decora' || s.gangs[i].cover === 'full' ? 'lid' : 'arm');
+    // a hinge that faces the neighbor can move to the far side; a finger tab that reaches it can be shorter
+    /** @type {{ label: string, set?: { gang: number, key: string, where: 'gang'|'lock', value: any }[], ignore?: string, unignore?: string }[]} */
+    const fixes = [];
+    if (a.hinge === 'right') fixes.push({ label: `Hinge gang ${a.i + 1} on the left`, set: [{ gang: a.i, where: 'gang', key: 'hinge', value: 'left' }] });
+    if (b.hinge === 'left') fixes.push({ label: `Hinge gang ${b.i + 1} on the right`, set: [{ gang: b.i, where: 'gang', key: 'hinge', value: 'right' }] });
+    const ignoreFix = { label: 'They go on different faceplates: ignore', ignore: pair };
+    const overBox = a.box[2] - b.box[0];
+    const over = Math.max(a.reach[2] - b.box[0], a.box[2] - b.reach[0], overBox);
+    if (over > 0.01) {
+      // the finger tab is the trouble when the bases alone would fit
+      if (overBox <= 0.01) {
+        const aTab = a.reach[2] - b.box[0] > 0.01;
+        const tab = aTab ? a : b;
+        const cut = aTab ? a.reach[2] - b.box[0] : a.box[2] - b.reach[0];
+        const shorter = Math.max(0, Math.floor(tab.reachMm - cut - 0.5));
+        if (shorter < tab.reachMm) fixes.push({ label: `Finger tab on gang ${tab.i + 1}: ${shorter} mm`, set: [{ gang: tab.i, where: 'lock', key: 'reach', value: shorter }] });
+      }
+      info.push({ text: `The locks on ${names} run into each other by ${over.toFixed(1)} mm when closed.`, kind: 'warn', fixes: [...fixes, ignoreFix] });
+      continue;
+    }
+    if (!a.arm || !b.arm || !a.axis || !b.axis) continue;
+    const hit = clashCheck(wasm, a, b);
+    if (hit.aBlocked || hit.bBlocked) {
+      const who = hit.aBlocked ? a : b, other = hit.aBlocked ? b : a;
+      info.push({ text: `Gang ${who.i + 1}'s ${lidOf(who.i)} hits gang ${other.i + 1}'s lock before it opens to 90 degrees.`, kind: 'warn', fixes: [...fixes, ignoreFix] });
+    } else if (hit.bothOpen) {
+      info.push({ text: `The locks on ${names} can each open, but not both at once: their ${lidOf(a.i) === lidOf(b.i) ? lidOf(a.i) + 's' : 'arm and lid'} meet when both stand open.`, kind: 'caution', fixes: [...fixes, ignoreFix] });
+    }
   }
   /** @type {import('./viewer.js').ViewPart[]} the plates you have, for the preview */
   const stockPlates = [];

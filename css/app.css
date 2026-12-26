@@ -66,10 +66,15 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
 .busy-card p { margin: 0; }
 
 .result { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem; font-size: .88rem; }
-.result li { padding: .45rem .6rem; border-radius: 8px; background: var(--raised); border-left: 4px solid var(--border); }
+.result li { padding: .45rem .6rem; border-radius: 8px; background: var(--raised); border-left: 6px solid var(--border); }
+/* green: fine; fire truck red: has to change; lemon yellow: works, with a catch; steel: a note */
 .result li.ok { border-left-color: var(--ok); }
-.result li.warn { border-left-color: var(--warn); }
-.result li.wip { border-left-color: var(--wip); }
+.result li.warn { border-left-color: #ce2029; }
+.result li.caution { border-left-color: #fff44f; }
+.result li.wip { border-left-color: var(--steel, #8a8f96); }
+:root[data-theme="light"] .result li.caution { border-left-color: #e8d500; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .result li.caution { border-left-color: #e8d500; } }
+.result .fixes { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .4rem; }
 
 .icon-dialog { width: min(640px, 94vw); max-height: 84vh; padding: .9rem 1rem; color: var(--text); }
 .icon-dialog::backdrop { background: var(--overlay); }
