@@ -210,7 +210,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   const out = [];
   /** @type {(number[] | null)[]} */
   const covered = [];
-  /** @type {{ i: number, plate: number, box: number[], reach: number[], open: number[], hingeX: number }[]} */
+  /** @type {{ i: number, plate: number, box: number[], reach: number[] }[]} */
   /** @type {number[][][]} */
   const dowels = s.gangs.map(() => []);
   const strapBoxes = [];
@@ -249,7 +249,7 @@ export function buildAll(wasm, s, cache = new Map()) {
     if (L.latch?.shallow) shallow = true;
     if (onLock && g.armText.trim()) rooms[i].push(L.armArea[3] - L.armArea[1]);
     for (const p of L.panels) if ((g.panelText || g.armText).trim()) rooms[i].push(p.box[3] - p.box[1] - 2.5);
-    strapBoxes.push({ i, plate: lay.gangs[i].plate, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX) });
+    strapBoxes.push({ i, plate: lay.gangs[i].plate, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]] });
     dowels[i] = L.dowels.map(([x, y]) => [xs[i] + x, y]);
     const label = n > 1 ? ` (gang ${i + 1})` : '';
     for (const p of res.parts) {
@@ -266,17 +266,11 @@ export function buildAll(wasm, s, cache = new Map()) {
       : `${tag(i)}${SWITCHES[g.kind].name} lock: a base and ${lid}. ${pinText}`, kind: 'ok' });
 
   });
-  // neighbors: covers that touch, or an arm that opens onto the next cover
+  // neighbors: covers that touch when closed (an arm opened past 90 degrees resting on the next one is no problem)
   for (const a of strapBoxes) for (const b of strapBoxes) {
     if (b.i !== a.i + 1 || b.plate !== a.plate) continue;
     const over = Math.max(a.reach[2] - b.box[0], a.box[2] - b.reach[0]);
     if (over > 0.01) info.push({ text: `The locks on gangs ${a.i + 1} and ${b.i + 1} run into each other by ${over.toFixed(1)} mm. Try one hinge on the other side.`, kind: 'warn' });
-  }
-  for (const a of strapBoxes) {
-    // the open arm lies across [lo, hi] in X; the nearest neighbor there holds it short of flat
-    const lo = Math.min(a.open[0], a.hingeX), hi = Math.max(a.open[0], a.hingeX);
-    const hits = strapBoxes.filter((b) => b.i !== a.i && b.plate === a.plate && lo < b.box[2] && hi > b.box[0]).sort((p, q) => Math.abs(p.i - a.i) - Math.abs(q.i - a.i));
-    if (hits.length) info.push({ text: `Gang ${a.i + 1}'s ${s.gangs[a.i].kind === 'decora' || s.gangs[a.i].cover === 'full' ? 'lid' : 'arm'} opens onto gang ${hits[0].i + 1}'s lock and rests on it, short of fully open. A hinge on the other side opens it the other way.`, kind: 'wip' });
   }
   /** @type {import('./viewer.js').ViewPart[]} the plates you have, for the preview */
   const stockPlates = [];
