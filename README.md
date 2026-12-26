@@ -20,6 +20,10 @@ It runs entirely in your browser: nothing is uploaded.
   the switch.
 - **Hinge:** printed pins on the arm that snap down slots into the frame's knuckles once and then turn (the default),
   or a piece of 1.75 mm filament as the pin.
+- **Up to 12 gangs:** locks and tags for the plate you have go up to 12 gangs; a printed plate goes up to 4. With
+  more than one gang, the ☰ menu (and the ‹ › buttons) shows one gang's card at a time and centers the preview on it,
+  or All gangs shows every card. When the parts don't fit one bed, Save 3MF saves a file for each bed, with each
+  gang's pieces kept together.
 - **Settings for each gang:** each gang's card (Gang 1, Gang 2 and so on) holds everything that can differ between
   gangs: what's in it (toggle, Decora, keystone or blank), its labels and their style (font, letter height, alignment,
   depth), and, folded away, its lock sizes, latch, hinge and strap.

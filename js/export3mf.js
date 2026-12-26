@@ -160,3 +160,31 @@ export function write3mf(parts, title) {
   const zipped = zipSync(/** @type {any} */ (Object.fromEntries(Object.entries(files).map(([k, v]) => [k, [v, { level: 6 }]]))));
   return { blob: new Blob([zipped], { type: 'model/3mf' }), files };
 }
+
+/**
+ * Split parts onto as many beds as they need. A wall plate gets a bed of its own when it has to, and a gang's
+ * pieces (a lock's base and arm) stay on one bed.
+ * @param {OutPart[]} parts @param {{ bedX: number, bedY: number }} bed
+ * @returns {OutPart[][]} the parts for each bed, laid out
+ */
+export function splitBeds(parts, bed) {
+  const all = layoutOnBed(parts, bed);
+  if (all.fits) return [all.parts];
+  /** @type {Map<string, OutPart[]>} */
+  const byGang = new Map();
+  for (const p of parts) {
+    const key = /wall plate/i.test(p.name) ? 'plate' : (/\(gang \d+\)/.exec(p.name)?.[0] ?? p.name);
+    if (!byGang.has(key)) byGang.set(key, []);
+    /** @type {OutPart[]} */ (byGang.get(key)).push(p);
+  }
+  /** @type {OutPart[][]} */
+  const beds = [];
+  /** @type {OutPart[]} */
+  let cur = [];
+  for (const [, group] of byGang) {
+    if (cur.length && !layoutOnBed([...cur, ...group], bed).fits) { beds.push(cur); cur = []; }
+    cur.push(...group);
+  }
+  if (cur.length) beds.push(cur);
+  return beds.map((b) => layoutOnBed(b, bed).parts);
+}

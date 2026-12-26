@@ -112,6 +112,7 @@ export class Viewer {
    *   stockPlate: ViewPart | null, bed: { parts: { pieces: { positions: Float32Array, indices: Uint32Array, filament: number }[] }[], x: number, y: number } }} s
    */
   show(s) {
+    this.plateH = s.plateH;
     this.clear(this.wallGroup);
     this.clear(this.bedGroup);
     this.arms = [];
@@ -238,17 +239,21 @@ export class Viewer {
     this.bedGroup.visible = this.mode === 'bed';
   }
 
-  frame() {
-    const g = this.mode === 'wall' ? this.wallGroup : this.bedGroup;
-    g.updateMatrixWorld(true);
-    const box = new THREE.Box3();
-    g.traverseVisible((c) => {
-      if (/** @type {any} */ (c).isMesh && c !== this.wallMesh) box.expandByObject(c);
-    });
-    if (box.isEmpty()) return;
+  /**
+   * Center the wall view on one gang, close enough to work on it.
+   * @param {number} x the gang's center
+   */
+  focusOn(x) {
+    if (this.mode !== 'wall') { this.mode = 'wall'; this.applyMode(); }
+    const h = this.plateH || 115;
+    const box = new THREE.Box3(new THREE.Vector3(x - 36, -h / 2, 0), new THREE.Vector3(x + 36, h / 2, 25));
+    this.aim(box, new THREE.Vector3(0.3, 0.18, 1));
+  }
+
+  /** @param {any} box @param {any} dir */
+  aim(box, dir) {
     const c = box.getCenter(new THREE.Vector3());
     const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 30);
-    const dir = this.mode === 'wall' ? new THREE.Vector3(0.38, 0.22, 1) : new THREE.Vector3(0.1, 0.9, 0.75);
     dir.normalize();
     const fov = THREE.MathUtils.degToRad(this.camera.fov);
     const dist = radius / Math.sin(Math.min(fov, fov * this.camera.aspect) / 2) * 1.05;
@@ -258,5 +263,16 @@ export class Viewer {
     this.camera.far = dist * 20;
     this.camera.updateProjectionMatrix();
     this.controls.update();
+  }
+
+  frame() {
+    const g = this.mode === 'wall' ? this.wallGroup : this.bedGroup;
+    g.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    g.traverseVisible((c) => {
+      if (/** @type {any} */ (c).isMesh && c !== this.wallMesh) box.expandByObject(c);
+    });
+    if (box.isEmpty()) return;
+    this.aim(box, this.mode === 'wall' ? new THREE.Vector3(0.38, 0.22, 1) : new THREE.Vector3(0.1, 0.9, 0.75));
   }
 }

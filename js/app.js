@@ -7,7 +7,7 @@ import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
 import { FONTS, loadFonts } from './label.js';
 import { ICON_GROUPS, getIcon, isBuiltIn, loadAllIcons, allLoaded, searchIcons, iconTokens } from './icons.js';
 import { DEFAULT_SETTINGS, newGang, defaultLockSet, defaultLabelSet, buildAll, BED, LABEL_PICKS } from './model.js';
-import { layoutOnBed, write3mf } from './export3mf.js';
+import { splitBeds, write3mf } from './export3mf.js';
 import { Viewer } from './viewer.js';
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -33,7 +33,7 @@ try {
   note.className = 'small mk-muted no-3d';
   note.textContent = 'The 3D preview needs WebGL, which this browser has turned off. Everything else, Save 3MF included, still works.';
   $('viewport').append(note);
-  viewer = { colors: {}, applyTheme() {}, show() {}, setMode() {}, frame() {}, setOpen() {}, setShowSwitches() {} };
+  viewer = { colors: {}, applyTheme() {}, show() {}, setMode() {}, frame() {}, focusOn() {}, setOpen() {}, setShowSwitches() {} };
 }
 
 // ---------- sliders bound to settings
@@ -108,6 +108,13 @@ function bindStatic(id, path, after) {
 }
 bindStatic('plate-size', 'plateSize');
 bindStatic('print-plate', 'printPlate', () => renderGangs());
+/** A printed plate goes up to 4 gangs; locks and tags for the plate you have go up to 12. */
+function gangLimits() {
+  const pp = /** @type {HTMLInputElement} */ ($('print-plate'));
+  pp.disabled = S.gangs.length > 4 && !S.printPlate;
+  for (const o of /** @type {HTMLSelectElement} */ ($('gangs')).options) o.disabled = S.printPlate && Number(o.value) > 4;
+  $('plate-limit').hidden = !(S.gangs.length > 4 || S.printPlate);
+}
 const gangSel = /** @type {HTMLSelectElement} */ ($('gangs'));
 syncers.push(() => { gangSel.value = String(S.gangs.length); });
 gangSel.value = String(S.gangs.length);
@@ -119,6 +126,7 @@ gangSel.onchange = () => {
     adoptShared(g);
   }
   S.gangs.length = n;
+  if (focusGang >= n) focusGang = n - 1;
   renderGangs();
   schedule();
 };
@@ -550,11 +558,72 @@ const COVERS = /** @type {Record<string, [string, string][]>} */ ({
 });
 const PORTS = /** @type {[string, string][]} */ ([['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']]);
 
+/** The gang whose card shows (-1: all of them). */
+let focusGang = 0;
+const KIND_NAMES = /** @type {Record<string, string>} */ ({ toggle: 'Toggle', decora: 'Decora', keystone: 'Keystone', blank: 'Blank' });
+/** One line about a gang for the menu. @param {Gang} g */
+function gangSummary(g) {
+  const text = (lockish(g) ? g.armText : g.kind === 'keystone' ? (S.printPlate ? g.portTexts.slice(0, g.ports).filter(Boolean).join(', ') || g.tagTop : g.tagTop) : g.plateText) || '';
+  const words = text.replace(/\{[a-z0-9-]+\}/g, '').replace(/\s+/g, ' ').trim();
+  return `${KIND_NAMES[g.kind]}${lockish(g) ? ' lock' : ''}${words ? ' · ' + words : ''}`;
+}
+/** Show one gang's card and center the preview on it. @param {number} i -1 for all */
+function pickGang(i) {
+  focusGang = i;
+  closeGangMenu();
+  renderGangs();
+  if (i >= 0 && last) {
+    if ($('v-bed').getAttribute('aria-pressed') === 'true') $('v-wall').click();
+    const xs = last.switches.map((sw) => sw.x);
+    viewer.focusOn?.(xs[i] ?? 0);
+  } else viewer.frame();
+}
+function closeGangMenu() {
+  $('gang-menu').hidden = true;
+  $('gang-menu-btn').setAttribute('aria-expanded', 'false');
+}
+function renderGangMenu() {
+  const n = S.gangs.length;
+  $('gang-nav').hidden = n < 2;
+  $('gang-menu-name').textContent = focusGang < 0 ? 'All gangs' : `Gang ${focusGang + 1}`;
+  const menu = $('gang-menu');
+  menu.textContent = '';
+  const item = (/** @type {number} */ i, /** @type {string} */ title, /** @type {string} */ sub) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('role', 'menuitem');
+    b.className = 'gang-item' + (i === focusGang ? ' on' : '');
+    const t = document.createElement('b');
+    t.textContent = title;
+    const s = document.createElement('span');
+    s.textContent = sub;
+    b.append(t, s);
+    b.onclick = () => pickGang(i);
+    menu.append(b);
+  };
+  S.gangs.forEach((g, i) => item(i, `Gang ${i + 1}`, gangSummary(g)));
+  item(-1, 'All gangs', 'Every card, one after another');
+}
+$('gang-menu-btn').onclick = (ev) => {
+  ev.stopPropagation();
+  const m = $('gang-menu');
+  m.hidden = !m.hidden;
+  $('gang-menu-btn').setAttribute('aria-expanded', String(!m.hidden));
+};
+document.addEventListener('click', (ev) => { if (!$('gang-nav').contains(/** @type {Node} */ (ev.target))) closeGangMenu(); });
+document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeGangMenu(); });
+$('gang-prev').onclick = () => pickGang(focusGang <= 0 ? S.gangs.length - 1 : focusGang - 1);
+$('gang-next').onclick = () => pickGang(focusGang < 0 || focusGang >= S.gangs.length - 1 ? 0 : focusGang + 1);
+
 function renderGangs() {
   letterUpdaters = [];
+  gangLimits();
+  if (focusGang >= S.gangs.length) focusGang = S.gangs.length - 1;
+  renderGangMenu();
   const list = $('gang-list');
   list.textContent = '';
   S.gangs.forEach((g, i) => {
+    if (S.gangs.length > 1 && focusGang >= 0 && i !== focusGang) return;
     const bind = (/** @type {FieldSpec} */ f) => gangBind(g, f);
     const card = document.createElement('div');
     card.className = 'item';
@@ -849,6 +918,8 @@ async function rebuild() {
   showLast();
   const res = $('result');
   res.textContent = '';
+  const nBeds = splitBeds(last.out, { bedX: BED.x, bedY: BED.y }).length;
+  if (nBeds > 1) last.info.push({ text: `This takes ${nBeds} beds. Save 3MF saves one file for each, keeping each gang's pieces together; On the bed shows the first.`, kind: 'wip' });
   for (const i of last.info) {
     const li = document.createElement('li');
     li.className = i.kind;
@@ -861,7 +932,8 @@ async function rebuild() {
 
 function showLast() {
   if (!last) return;
-  const laid = layoutOnBed(last.out, { bedX: BED.x, bedY: BED.y });
+  const beds = splitBeds(last.out, { bedX: BED.x, bedY: BED.y });
+  const laid = { parts: beds[0] ?? [] };
   viewer.show({
     plateW: last.plateW,
     plateH: last.plateH,
@@ -873,22 +945,14 @@ function showLast() {
   });
 }
 
+const fileBase = () => (S.gangs.length > 4 ? `${S.gangs.length}-gang` : S.gangs.map((g) => g.kind).join('-'));
 $('btn-export').onclick = async () => {
   if (!last || !last.out.length) return;
-  const base = S.gangs.map((g) => (g.kind === 'decora' ? 'decora' : g.kind)).join('-');
-  const laid = layoutOnBed(last.out, { bedX: BED.x, bedY: BED.y });
-  if (laid.fits) {
-    const r = await saveBlob(write3mf(laid.parts, 'SwitchForge ' + base).blob, `switchforge-${base}.3mf`);
-    $('status').textContent = r.message;
-    return;
-  }
-  // too much for one bed: the plate on its own, the locks together
-  const plate = last.out.filter((p) => /wall plate/.test(p.name));
-  const locks = last.out.filter((p) => !/wall plate/.test(p.name));
-  for (const [list, name] of /** @type {[typeof last.out, string][]} */ ([[plate, 'plate'], [locks, 'locks']])) {
-    if (!list.length) continue;
-    const l = layoutOnBed(list, { bedX: BED.x, bedY: BED.y });
-    const r = await saveBlob(write3mf(l.parts, `SwitchForge ${base} ${name}`).blob, `switchforge-${base}-${name}.3mf`);
+  const base = fileBase();
+  const beds = splitBeds(last.out, { bedX: BED.x, bedY: BED.y });
+  for (let i = 0; i < beds.length; i++) {
+    const tagName = beds.length > 1 ? `-bed-${i + 1}-of-${beds.length}` : '';
+    const r = await saveBlob(write3mf(beds[i], `SwitchForge ${base}${tagName}`).blob, `switchforge-${base}${tagName}.3mf`);
     $('status').textContent = r.message;
   }
 };

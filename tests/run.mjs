@@ -14,7 +14,7 @@ import { loadAllIcons, searchIcons, getIcon } from '../js/icons.js';
 import { buildLock, lockLayout, LOCK_DEFAULTS } from '../js/lock.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox, portLabelBoxes } from '../js/plate.js';
 import { DEFAULT_SETTINGS, newGang, buildAll, BED } from '../js/model.js';
-import { layoutOnBed, write3mf } from '../js/export3mf.js';
+import { layoutOnBed, write3mf, splitBeds } from '../js/export3mf.js';
 import { SWITCHES, SCREW, KEYSTONE, keystonePorts, gangCenters } from '../js/dims.js';
 import { meshBounds, rot2 } from '../js/geom.js';
 import { readFileSync } from 'node:fs';
@@ -279,6 +279,18 @@ await test('new locks start with printed hinge pins and the slim snap, set per g
   s.gangs[1].lockSet.strapT = 3;
   const r = buildAll(wasm, s);
   assert(r.info.some((i) => /printed hinge pins/i.test(i.text)) && r.info.some((i) => /filament/i.test(i.text)), r.info.map((i) => i.text).join(' | '));
+});
+await test('12 gangs of locks for the plate you have split onto beds, each gang on one bed', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = Array.from({ length: 12 }, (_, i) => Object.assign(newGang(i % 3 === 2 ? 'decora' : 'toggle'), { armText: `G${i + 1}` }));
+  const r = buildAll(wasm, s);
+  assert(!r.info.some((i) => /run into/.test(i.text)), r.info.filter((i) => i.kind === 'warn').map((i) => i.text).join(' | '));
+  const beds = splitBeds(r.out, BED.x ? { bedX: BED.x, bedY: BED.y } : { bedX: 270, bedY: 270 });
+  assert(beds.length > 1, `${beds.length} beds`);
+  for (const b of beds) assert(layoutOnBed(b, { bedX: BED.x, bedY: BED.y }).fits, 'a bed overflows');
+  const seen = new Map();
+  beds.forEach((b, i) => { for (const p of b) { const g = /\(gang \d+\)/.exec(p.name)?.[0]; if (seen.has(g)) assert(seen.get(g) === i, `${g} split across beds`); seen.set(g, i); } });
+  assert(seen.size === 12, `${seen.size} gangs on the beds`);
 });
 await test('a lock on a printed plate sits on dowels, with matching holes in the plate', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
