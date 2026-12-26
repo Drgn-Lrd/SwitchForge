@@ -151,7 +151,7 @@ export function lockLayout(o) {
   // everything this cover takes up on the plate, latch included, for checking neighbors
   const reachBox = latchBox ? [Math.min(strap[0], latchBox[0]), strap[1], Math.max(strap[2], latchBox[2]), strap[3]] : strap;
   // the arm's label area on its outer face, in world (gang) coordinates
-  const armArea = rotBox([-Xo + 1.6, band[0] + 1.3, xEnd - 1.6, band[1] - 1.3], turn);
+  const armArea = rotBox([-Xo + 1.7, band[0] + 0.5, xEnd - 0.8, band[1] - 0.5], turn); // 1/2 mm in from the edges (the hinge notches end at -Xo + 1.2)
   const openEnd = rot2(2 * axisX - xEnd, yH, turn); // where the arm's tip lands when open
   const dowels = plate ? [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]].map(([x, y]) => rot2(x, y, turn)) : [];
   return { sw, turn, lw, lh, Xo, Yo, axisX, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };

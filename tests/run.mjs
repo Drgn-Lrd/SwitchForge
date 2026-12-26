@@ -266,6 +266,23 @@ await test('a lock on a printed plate sits on dowels, with matching holes in the
   M.delete();
 });
 
+await test('the letter height tops out at the arm, 1/2 mm in from each edge', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle')];
+  const r = buildAll(wasm, s);
+  assert(Math.abs(/** @type {number} */ (r.labelRoom) - (s.toggle.armW - 1)) < 0.01, `room ${r.labelRoom}`);
+});
+await test('with a printed plate the label can go on the plate instead of the arm', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle')];
+  s.printPlate = true;
+  s.gangs[0].labelOn = 'plate';
+  const r = buildAll(wasm, s);
+  const arm = /** @type {any} */ (r.parts.find((p) => p.role === 'arm'));
+  const plate = /** @type {any} */ (r.parts.find((p) => p.role === 'plate'));
+  assert(arm.pieces.length === 1, 'the arm still has a label');
+  if (NC) assert(plate.pieces.some((p) => p.filament === 2), 'no label on the plate');
+});
 console.log('Printed plates');
 for (const size of /** @type {('standard'|'midway'|'jumbo')[]} */ (['standard', 'midway', 'jumbo'])) {
   for (const kinds of /** @type {('toggle'|'decora'|'blank')[][]} */ ([['toggle'], ['decora'], ['blank'], ['toggle', 'decora'], ['decora', 'toggle', 'blank', 'toggle']])) {
@@ -336,7 +353,8 @@ await test('saves and reads back with each label on filament 2', async () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle'), newGang('decora')];
   s.printPlate = true;
-  s.gangs[0].plateText = NC ? 'Porch' : '';
+  s.gangs[0].labelOn = 'plate';
+  s.gangs.push(Object.assign(newGang('blank'), { plateText: NC ? 'Porch' : '' }));
   const r = buildAll(wasm, s);
   const laid = layoutOnBed(r.out, { bedX: BED.x, bedY: BED.y });
   assert(laid.fits, 'does not fit the bed');
@@ -346,7 +364,7 @@ await test('saves and reads back with each label on filament 2', async () => {
   assert(objects.size === r.out.length, `${objects.size} objects for ${r.out.length} parts`);
   if (NC) {
     const labels = m.parts.filter((p) => /label/i.test(p.name));
-    assert(labels.length >= 3, `${labels.length} label parts`);
+    assert(labels.length >= 2, `${labels.length} label parts`); // the lid's, and one part for all the plate's labels
     assert(labels.every((p) => p.extruder === 2), 'a label is not on filament 2');
     assert(m.parts.filter((p) => !/label/i.test(p.name)).every((p) => p.extruder === 1), 'a body is not on filament 1');
   }

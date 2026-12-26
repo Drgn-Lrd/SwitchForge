@@ -212,14 +212,21 @@ function renderGangs() {
           card.append(p);
         }
         card.append(selectField('Hinge', [['left', 'Hinge on the left'], ['right', 'Hinge on the right']], g.hinge, (v) => { g.hinge = /** @type {any} */ (v); }));
-        card.append(textField(g.kind === 'decora' || g.cover === 'full' ? 'Label on the lid' : 'Label on the arm', g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
+        const bar = g.kind === 'decora' || g.cover === 'full' ? 'lid' : 'arm';
+        if (S.printPlate) {
+          card.append(selectField('Label goes', [['lock', `On the lock’s ${bar}`], ['plate', 'On the plate']], g.labelOn, (v) => { g.labelOn = /** @type {any} */ (v); }));
+          card.append(textField('Label', g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
+          if (g.labelOn === 'plate') card.append(selectField('Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']], g.platePos, (v) => { g.platePos = /** @type {any} */ (v); }));
+        } else {
+          card.append(textField(`Label on the ${bar}`, g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
+        }
         if (g.kind === 'toggle' && !S.printPlate) {
           card.append(selectField('Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']], g.panel, (v) => { g.panel = /** @type {any} */ (v); }));
           if (g.panel !== 'none') card.append(textField('Panel label', g.panelText, (v) => { g.panelText = v; }, 'Same as the arm', LABEL_PICKS));
         }
       }
     }
-    if (S.printPlate) {
+    if (S.printPlate && !(g.lock && (g.kind === 'toggle' || g.kind === 'decora'))) {
       card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : '', LABEL_PICKS));
       if (g.kind !== 'blank') card.append(selectField('Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']], g.platePos, (v) => { g.platePos = /** @type {any} */ (v); }));
     }
@@ -370,6 +377,13 @@ async function rebuild() {
     console.error(e);
     return;
   }
+  // the letter height can go as tall as the roomiest label spot in use, no taller
+  const letterEl = /** @type {HTMLInputElement} */ ($('letter'));
+  const maxH = Math.max(3, Math.floor((last.labelRoom ?? 16) * 2) / 2);
+  letterEl.max = String(maxH);
+  // a setting taller than that is kept (it comes back if the label moves somewhere roomier) but shows as the top
+  letterEl.value = String(Math.min(S.letter, maxH));
+  $('o-letter').textContent = `${Math.min(S.letter, maxH)} mm`;
   showLast();
   const res = $('result');
   res.textContent = '';

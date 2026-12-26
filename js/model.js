@@ -5,7 +5,7 @@
  */
 import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE } from './dims.js';
 import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
-import { buildPlate, PLATE_DEFAULTS } from './plate.js';
+import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from './plate.js';
 
 /**
  * @typedef {object} GangChoice
@@ -20,6 +20,7 @@ import { buildPlate, PLATE_DEFAULTS } from './plate.js';
  * @property {'none'|'below'|'above'|'both'} panel label panels on a toggle lock's strap
  * @property {string} panelText blank: same as the arm
  * @property {string} plateText label on a printed plate
+ * @property {'lock'|'plate'} labelOn with a lock and a printed plate: the label goes on the lock's arm or lid, or on the plate
  * @property {'below'|'above'} platePos
  */
 
@@ -32,7 +33,7 @@ export const LABEL_PICKS = ['Ring {cctv}', 'Hue {smart-bulb}', 'Internet {house-
 export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ ('toggle')) {
   return {
     kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'left', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
-    plateText: '', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
+    plateText: '', labelOn: 'lock', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
   };
 }
 
@@ -43,6 +44,7 @@ export function upgradeGang(g) {
   if (!Array.isArray(out.portTexts)) out.portTexts = d.portTexts;
   if (out.hinge !== 'left' && out.hinge !== 'right') out.hinge = 'left';
   if (!['arm', 'full', 'top', 'bottom'].includes(out.cover)) out.cover = d.cover;
+  if (out.labelOn !== 'plate') out.labelOn = 'lock';
   while (out.portTexts.length < 6) out.portTexts.push('');
   return out;
 }
@@ -131,16 +133,21 @@ export function buildAll(wasm, s, cache = new Map()) {
   /** @type {number[][][]} */
   const dowels = s.gangs.map(() => []);
   const strapBoxes = [];
+  /** @type {number[]} heights the labels in use have room for, for the letter height slider */
+  const room = [];
   let pins = 0;
   s.gangs.forEach((g, i) => {
     covered.push(null);
     if (g.kind === 'keystone' && !s.printPlate) info.push({ text: `${tag(i)}Keystone ports print as part of a wall plate; tick Print a new wall plate to make one.`, kind: 'wip' });
     if (g.kind === 'blank' || g.kind === 'keystone' || !g.lock) return;
     const o = lockOptions(s, g);
-    const res = buildLock(wasm, o, { arm: labelSpec(s, g.armText), panel: labelSpec(s, g.panelText) });
+    const onLock = !(s.printPlate && g.labelOn === 'plate');
+    const res = buildLock(wasm, o, { arm: labelSpec(s, onLock ? g.armText : ''), panel: labelSpec(s, g.panelText) });
     for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
     const L = res.layout;
     covered[i] = [L.strap[1], L.strap[3]];
+    if (onLock && g.armText.trim()) room.push(L.armArea[3] - L.armArea[1]);
+    for (const p of L.panels) if ((g.panelText || g.armText).trim()) room.push(p.box[3] - p.box[1] - 2.5);
     strapBoxes.push({ i, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX) });
     dowels[i] = L.dowels.map(([x, y]) => [xs[i] + x, y]);
     const label = n > 1 ? ` (gang ${i + 1})` : '';
@@ -171,7 +178,13 @@ export function buildAll(wasm, s, cache = new Map()) {
   let stockPlate = null;
   const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit };
   if (s.printPlate) {
-    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, g.plateText), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: s.pinBase, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [] }));
+    const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '') : g.plateText);
+    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, plateText(g)), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: s.pinBase, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [] }));
+    gangs.forEach((g, i) => {
+      if (!g.label?.text.trim()) return;
+      const b = gangLabelBox(g, xs[i], n, plateOpts);
+      if (b) room.push(b[3] - b[1]);
+    });
     const res = buildPlate(wasm, gangs, plateOpts);
     for (const note of res.notes) info.push({ text: note, kind: 'warn' });
     parts.push({ ...res.part, offset: [0, 0, 0] });
@@ -195,6 +208,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   if (anyLabel) info.push({ text: 'Each label is its own part named Label, set to filament 2. If your slicer doesn’t pick that up, set the Label part’s filament by hand.', kind: 'ok' });
   if (!out.length) info.push({ text: 'Nothing to print yet: add a lock to a switch, or print a wall plate.', kind: 'wip' });
   return {
+    labelRoom: room.length ? Math.max(...room) : null,
     parts,
     stockPlate,
     switches: s.gangs.map((g, i) => ({ x: xs[i], kind: g.kind, ports: g.ports })),
