@@ -133,13 +133,14 @@ for (const kind of /** @type {('toggle'|'decora')[]} */ (['toggle', 'decora'])) 
       for (const mount of /** @type {('cover'|'plate')[]} */ (['cover', 'plate'])) {
         const panel = /** @type {'none'|'both'} */ (kind === 'toggle' && mount === 'cover' && cover === 'arm' && hinge === 'left' ? 'both' : 'none');
         combos.push({ kind, hinge, cover, mount, panel });
+        if (kind === 'toggle' && cover === 'arm') combos.push({ kind, hinge, cover, mount, panel: 'none', armHeight: 4.5 });
       }
     }
   }
 }
 for (const c of combos) {
-  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}`, () => {
-    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: c.kind === 'toggle' && c.cover === 'full' ? 16 : LOCK_DEFAULTS[c.kind].armHeight };
+  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}${/** @type {any} */ (c).armHeight ? `, arm at ${/** @type {any} */ (c).armHeight} mm` : ''}`, () => {
+    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: /** @type {any} */ (c).armHeight ?? (c.kind === 'toggle' && c.cover === 'full' ? 10 : LOCK_DEFAULTS[c.kind].armHeight) };
     const L = lockLayout(o);
     const r = buildLock(wasm, o, { arm: spec(c.kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring {cctv}'), panel: spec('Ring') });
     assert(!r.notes.length, r.notes.join(' '));

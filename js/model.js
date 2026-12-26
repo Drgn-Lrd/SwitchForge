@@ -69,11 +69,12 @@ export const DEFAULT_SETTINGS = {
   depth: 0.6,
   iconWeight: 2.4,
   thicken: 0.06,
-  toggle: { armHeight: 9, fullHeight: 16, windowW: 16, windowH: 32, armW: 12, reach: 6 },
+  toggle: { armHeight: 5, fullHeight: 10, windowW: 16, windowH: 32, armW: 10, reach: 6 },
   decora: { armHeight: 7, reach: 6, coverFrac: 0.45 },
   pinBase: 1.95,
   pinArm: 2.05,
   latch: 0.5,
+  rev: 2, // settings saved before rev 2 had the toggle arm at 9 mm, too high to bear on the lever
   strapT: 2.4,
   plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
 };

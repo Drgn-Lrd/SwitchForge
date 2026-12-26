@@ -42,7 +42,7 @@ import { labelShape, labelSolid } from './label.js';
 /** @type {Record<'toggle'|'decora', LockOptions>} */
 export const LOCK_DEFAULTS = {
   toggle: {
-    kind: 'toggle', hinge: 'left', cover: 'arm', coverFrac: 0.45, armHeight: 9, windowW: 16, windowH: 32, wall: 3, armT: 4, armW: 12, reach: 6,
+    kind: 'toggle', hinge: 'left', cover: 'arm', coverFrac: 0.45, armHeight: 5, windowW: 16, windowH: 32, wall: 3, armT: 4, armW: 10, reach: 6,
     strapT: 2.4, pinBase: 1.95, pinArm: 2.05, latch: 0.5, panel: 'none', panelH: 16, mount: 'cover',
   },
   decora: {
@@ -54,6 +54,8 @@ export const LOCK_DEFAULTS = {
 const RK = 3; // knuckle radius
 const GAP_K = 0.5; // between the arm's knuckle and the frame
 const GAP_END = 0.3; // between knuckles along the pin
+const KC = 1.24; // how far the arm knuckle's flat top reaches back from the pin
+const SWEEP = Math.hypot(KC, RK); // farthest any of the arm knuckle reaches from the pin
 const PAD_R = 2.6; // dowel pads at the frame's corners, plate mount
 const PAD_H = 3;
 const DOWEL_DEPTH = 2.5; // dowel hole depth in each pad
@@ -119,7 +121,7 @@ export function lockLayout(o) {
   if (g > 0) {
     const nubP = Math.max(0.9, g + 0.3);
     const hookP = g + 0.15;
-    const zNb = Math.max(baseZ + 1.2, 0.3 + 0.5 + hookP + 0.15);
+    const zNb = 0.3 + 0.5 + hookP + 0.15; // low, on the strap's edge where there is one, so the finger is long and springy
     const hookTop = zNb - 0.15;
     const hookBot = hookTop - 0.5 - hookP;
     const Lf = o.armHeight - hookBot;
@@ -214,6 +216,12 @@ export function buildLock(wasm, o, labels) {
         screwCuts.push(k.cyl(0, sy, o.strapT - cs, cs + 0.01, SCREW.hole / 2, SCREW.head / 2));
         screwCuts.push(k.cyl(0, sy, o.strapT, 20, SCREW.head / 2 + 0.3)); // room for the driver above the head
       }
+      // a low arm swings its knuckle close to the strap: lower the strap there, between the frame's knuckles
+      const floor = Math.max(0.8, zc - SWEEP - 0.4);
+      if (floor < o.strapT) {
+        const ch = rotBox([axisX - RK - 1, yH - ak - GAP_END + 0.05, -Xo, yH + ak + GAP_END - 0.05], turn);
+        screwCuts.push(k.box([ch[0], ch[1], floor], [ch[2], ch[3], o.strapT + 0.1]));
+      }
       base = k.cut(k.union([strap, frame]), screwCuts);
       if (o.strapT - (SCREW.head - SCREW.hole) / 2 < 0.4) notes.push('The strap is thin for the screw heads; make it at least 2.2 mm.');
     }
@@ -222,7 +230,9 @@ export function buildLock(wasm, o, labels) {
     const r = Math.min(3, L.bandH / 2);
     const tip = k.rbox(axisX + 1, band[0], xEnd, band[1], o.armHeight, L.armTop, r);
     const root = k.box([axisX, band[0], o.armHeight], [axisX + 6, band[1], L.armTop]);
-    const armParts = [tip, root, k.cylY(axisX, zc, yH - ak, yH + ak, RK), k.box([axisX - RK, yH - ak, zc], [axisX, yH + ak, L.armTop])];
+    // the knuckle, with a flat top so the arm prints face down, chamfered at the back so it swings low over the strap
+    const knuckleTop = prismY([[axisX + 0.01, zc - 0.01], [axisX + 0.01, L.armTop], [axisX - KC, L.armTop], [axisX - RK, zc]], yH - ak, yH + ak);
+    const armParts = [tip, root, k.cylY(axisX, zc, yH - ak, yH + ak, RK), knuckleTop];
     if (lt) {
       // a springy finger hangs from the arm's free end; its hook snaps under the nub
       armParts.push(k.box([lt.fx, yH - lt.fw / 2, lt.hookBot], [lt.fx + lt.ft, yH + lt.fw / 2, o.armHeight + 0.01]));

@@ -17,7 +17,15 @@ const STORE = 'switchforge-settings-v1';
 let S = structuredClone(DEFAULT_SETTINGS);
 try {
   const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
-  if (saved && Array.isArray(saved.gangs) && saved.gangs.length) S = { ...S, ...saved, gangs: saved.gangs.map(upgradeGang), toggle: { ...S.toggle, ...saved.toggle }, decora: { ...S.decora, ...saved.decora }, plate: { ...S.plate, ...saved.plate } };
+  if (saved && Array.isArray(saved.gangs) && saved.gangs.length) {
+    if (!(saved.rev >= 2) && saved.toggle) {
+      // the old defaults put the toggle arm too high to bear on the lever; move those to the new ones
+      if (saved.toggle.armHeight === 9) saved.toggle.armHeight = DEFAULT_SETTINGS.toggle.armHeight;
+      if (saved.toggle.armW === 12) saved.toggle.armW = DEFAULT_SETTINGS.toggle.armW;
+      if (saved.toggle.fullHeight === 16) saved.toggle.fullHeight = DEFAULT_SETTINGS.toggle.fullHeight;
+    }
+    S = { ...S, ...saved, rev: DEFAULT_SETTINGS.rev, gangs: saved.gangs.map(upgradeGang), toggle: { ...S.toggle, ...saved.toggle }, decora: { ...S.decora, ...saved.decora }, plate: { ...S.plate, ...saved.plate } };
+  }
 } catch { /* start fresh */ }
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch { /* private mode */ } };
 

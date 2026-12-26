@@ -187,12 +187,13 @@ export class Viewer {
     if (sw.kind === 'toggle') {
       block(op.w, op.h, 0, D - 0.3, bodyMat, sw.x, 0);
       // the lever, from inside the body, set to on (up)
-      const len = 13;
+      // pivot about 5 mm behind the plate's face, tip about 8 mm out from it, tilted 37 degrees
+      const len = 16.2;
       const lever = new THREE.Mesh(new THREE.BoxGeometry(6, 4, len), mat);
       lever.position.z = len / 2;
       const pivot = new THREE.Group();
-      pivot.position.set(sw.x, 0, D - 2);
-      pivot.rotation.x = -0.6;
+      pivot.position.set(sw.x, 0, D - 5);
+      pivot.rotation.x = -0.64;
       pivot.add(lever);
       g.add(pivot);
     } else if (sw.kind === 'decora') {
