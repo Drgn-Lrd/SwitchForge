@@ -18,37 +18,45 @@ import { labelShape, labelSolid } from './label.js';
 /**
  * @typedef {object} LockOptions
  * @property {'toggle'|'decora'} kind
- * @property {'left'|'right'|'top'} hinge which side the hinge is on (top: Decora only)
+ * @property {'left'|'right'} hinge which side the hinge is on
+ * @property {'arm'|'full'|'top'|'bottom'} cover toggle: an arm across the middle or a lid over it all;
+ *   Decora: a lid over the top or bottom half of the rocker (the half that sticks out), or over it all
+ * @property {number} coverFrac how much of the rocker a half lid covers, 0.25 to 0.6
  * @property {number} armHeight underside of the arm or lid above the plate face, mm
  * @property {number} windowW window width (across), mm
  * @property {number} windowH window height, mm
  * @property {number} wall frame wall thickness, mm
  * @property {number} armT arm or lid thickness, mm
- * @property {number} armW toggle arm width, mm (the Decora lid covers the whole frame)
+ * @property {number} armW toggle arm width, mm
  * @property {number} reach how far the arm or lid reaches past the frame, as a finger tab, mm
  * @property {number} strapT strap thickness, mm
  * @property {number} pinBase pin hole in the frame's knuckles (holds the pin), mm
  * @property {number} pinArm pin hole in the arm's knuckle (turns on the pin), mm
- * @property {number} catchH height of the snap bump that keeps it shut, mm
+ * @property {number} latch how far the latch hook reaches under the frame's nub, mm (0: no latch)
  * @property {'none'|'below'|'above'|'both'} panel label panels on the strap (toggle)
  * @property {number} panelH label panel height, mm
+ * @property {'cover'|'plate'} mount cover: on a strap over the plate you have, on its screws;
+ *   plate: straight on a printed plate, on 4 filament dowels, with no strap
  */
 
 /** @type {Record<'toggle'|'decora', LockOptions>} */
 export const LOCK_DEFAULTS = {
   toggle: {
-    kind: 'toggle', hinge: 'left', armHeight: 9, windowW: 16, windowH: 32, wall: 3, armT: 4, armW: 12, reach: 6,
-    strapT: 2.4, pinBase: 1.95, pinArm: 2.05, catchH: 0.5, panel: 'none', panelH: 16,
+    kind: 'toggle', hinge: 'left', cover: 'arm', coverFrac: 0.45, armHeight: 9, windowW: 16, windowH: 32, wall: 3, armT: 4, armW: 12, reach: 6,
+    strapT: 2.4, pinBase: 1.95, pinArm: 2.05, latch: 0.5, panel: 'none', panelH: 16, mount: 'cover',
   },
   decora: {
-    kind: 'decora', hinge: 'left', armHeight: 7, windowW: 34, windowH: 67.4, wall: 2.4, armT: 3, armW: 0, reach: 6,
-    strapT: 2.4, pinBase: 1.95, pinArm: 2.05, catchH: 0.5, panel: 'none', panelH: 16,
+    kind: 'decora', hinge: 'left', cover: 'bottom', coverFrac: 0.45, armHeight: 7, windowW: 34, windowH: 67.4, wall: 2.4, armT: 3, armW: 0, reach: 6,
+    strapT: 2.4, pinBase: 1.95, pinArm: 2.05, latch: 0.5, panel: 'none', panelH: 16, mount: 'cover',
   },
 };
 
 const RK = 3; // knuckle radius
 const GAP_K = 0.5; // between the arm's knuckle and the frame
 const GAP_END = 0.3; // between knuckles along the pin
+const PAD_R = 2.6; // dowel pads at the frame's corners, plate mount
+const PAD_H = 3;
+const DOWEL_DEPTH = 2.5; // dowel hole depth in each pad
 
 /**
  * @typedef {object} LabelSpec
@@ -80,41 +88,73 @@ const GAP_END = 0.3; // between knuckles along the pin
  */
 export function lockLayout(o) {
   const sw = SWITCHES[o.kind];
-  const turn = o.hinge === 'right' ? 180 : o.hinge === 'top' ? -90 : 0;
-  const hingeTop = o.hinge === 'top';
+  const turn = o.hinge === 'right' ? 180 : 0;
+  const plate = o.mount === 'plate';
+  const baseZ = plate ? 0 : o.strapT;
   // local frame: the hinge is on the -X side
-  const lw = hingeTop ? o.windowH : o.windowW;
-  const lh = hingeTop ? o.windowW : o.windowH;
+  const lw = o.windowW, lh = o.windowH;
   const Xo = lw / 2 + o.wall, Yo = lh / 2 + o.wall;
   const axisX = -(Xo + RK + GAP_K);
   const armTop = o.armHeight + o.armT;
   const zc = armTop - RK;
-  const armW = o.kind === 'decora' ? 2 * Yo : Math.min(o.armW, 2 * Yo - 2);
-  const kb = o.kind === 'decora' ? 7 : 5;
-  const Lh = o.kind === 'decora' ? Math.min(2 * Yo - 6, hingeTop ? 34 : 50) : Math.min(armW + 2 * kb - 2 * GAP_END + 0.6, 2 * Yo - 2);
-  const ak = Lh / 2 - kb - GAP_END; // the arm knuckle runs from -ak to ak
-  const xEnd = Xo + o.reach;
-  // local footprint of the frame and hinge
-  const local = [axisX - RK - 0.2, -Math.max(Yo, Lh / 2), Xo, Math.max(Yo, Lh / 2)];
+  // the band the arm or lid covers, first in wall (gang) Y, then in the local frame
+  const frac = Math.min(0.6, Math.max(0.25, o.coverFrac));
+  /** @type {number[]} */
+  let band;
+  const isArm = o.kind === 'toggle' && o.cover === 'arm';
+  if (isArm) band = [-Math.min(o.armW, 2 * Yo - 2) / 2, Math.min(o.armW, 2 * Yo - 2) / 2];
+  else if (o.kind === 'decora' && o.cover === 'bottom') band = [-Yo, -lh / 2 + frac * lh];
+  else if (o.kind === 'decora' && o.cover === 'top') band = [lh / 2 - frac * lh, Yo];
+  else band = [-Yo, Yo];
+  if (turn === 180) band = [-band[1], -band[0]];
+  const bandH = band[1] - band[0];
+  const yH = (band[0] + band[1]) / 2;
+  const kb = isArm ? 5 : bandH >= 30 ? 7 : 6;
+  const Lh = isArm ? Math.min(bandH + 2 * kb - 2 * GAP_END + 0.6, 2 * Yo - 2) : Math.min(bandH - 4, 50);
+  const ak = Lh / 2 - kb - GAP_END; // the arm knuckle runs from yH - ak to yH + ak
+  // latch: a nub on the frame's outer wall at the free end, and a hook on a springy finger under the arm
+  const g = Math.max(0, o.latch);
+  /** @type {null | { nubP: number, zNb: number, fx: number, ft: number, fw: number, hookTop: number, hookP: number, hookBot: number }} */
+  let latch = null;
+  if (g > 0) {
+    const nubP = Math.max(0.9, g + 0.3);
+    const hookP = g + 0.15;
+    const zNb = Math.max(baseZ + 1.2, 0.3 + 0.5 + hookP + 0.15);
+    const hookTop = zNb - 0.15;
+    const hookBot = hookTop - 0.5 - hookP;
+    const Lf = o.armHeight - hookBot;
+    const ft = Math.min(1.8, Math.max(0.9, (0.025 * Lf * Lf) / (1.5 * g)));
+    latch = { nubP, zNb, fx: Xo + nubP + 0.15, ft, fw: Math.min(bandH - 2, 14), hookTop, hookP, hookBot };
+  }
+  const xEnd = Math.max(Xo + o.reach, latch ? latch.fx + latch.ft + 1.5 : 0);
+  // local footprint of the frame and hinge (and dowel pads on a printed plate)
+  const padOut = plate ? PAD_R : 0;
+  const local = [Math.min(axisX - RK - 0.2, -Xo - padOut), Math.min(-Yo - padOut, yH - Lh / 2), Xo + padOut, Math.max(Yo + padOut, yH + Lh / 2)];
   const fp = rotBox(local, turn);
+  const latchBox = latch ? rotBox([Xo, yH - latch.fw / 2, latch.fx + latch.ft, yH + latch.fw / 2], turn) : null;
   const half = sw.screwGap / 2;
-  const tabX = SCREW.head / 2 + 3, tabY = half + SCREW.head / 2 + 3.2;
-  let strap = [Math.min(fp[0], -tabX), Math.min(fp[1], -tabY), Math.max(fp[2], tabX), Math.max(fp[3], tabY)];
+  /** @type {number[]} */
+  let strap;
   /** @type {{ box: number[], where: 'below'|'above' }[]} */
   const panels = [];
-  if (o.kind === 'toggle' && o.panel !== 'none') {
-    if (o.panel === 'below' || o.panel === 'both') {
-      panels.push({ box: [strap[0], strap[1] - o.panelH, strap[2], strap[1]], where: 'below' });
+  if (plate) {
+    strap = fp;
+  } else {
+    const tabX = SCREW.head / 2 + 3, tabY = half + SCREW.head / 2 + 3.2;
+    strap = [Math.min(fp[0], -tabX), Math.min(fp[1], -tabY), Math.max(fp[2], tabX), Math.max(fp[3], tabY)];
+    if (o.kind === 'toggle' && o.panel !== 'none') {
+      if (o.panel === 'below' || o.panel === 'both') panels.push({ box: [strap[0], strap[1] - o.panelH, strap[2], strap[1]], where: 'below' });
+      if (o.panel === 'above' || o.panel === 'both') panels.push({ box: [strap[0], strap[3], strap[2], strap[3] + o.panelH], where: 'above' });
+      for (const p of panels) strap = [strap[0], Math.min(strap[1], p.box[1]), strap[2], Math.max(strap[3], p.box[3])];
     }
-    if (o.panel === 'above' || o.panel === 'both') {
-      panels.push({ box: [strap[0], strap[3], strap[2], strap[3] + o.panelH], where: 'above' });
-    }
-    for (const p of panels) strap = [strap[0], Math.min(strap[1], p.box[1]), strap[2], Math.max(strap[3], p.box[3])];
   }
+  // everything this cover takes up on the plate, latch included, for checking neighbors
+  const reachBox = latchBox ? [Math.min(strap[0], latchBox[0]), strap[1], Math.max(strap[2], latchBox[2]), strap[3]] : strap;
   // the arm's label area on its outer face, in world (gang) coordinates
-  const armArea = rotBox([-Xo + 1.6, -armW / 2 + 1.3, xEnd - 1.6, armW / 2 - 1.3], turn);
-  const openEnd = rot2(2 * axisX - xEnd, 0, turn); // where the arm's tip lands when open
-  return { sw, turn, lw, lh, Xo, Yo, axisX, armTop, zc, armW, kb, Lh, ak, xEnd, strap, panels, armArea, openEnd, screwY: half };
+  const armArea = rotBox([-Xo + 1.6, band[0] + 1.3, xEnd - 1.6, band[1] - 1.3], turn);
+  const openEnd = rot2(2 * axisX - xEnd, yH, turn); // where the arm's tip lands when open
+  const dowels = plate ? [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]].map(([x, y]) => rot2(x, y, turn)) : [];
+  return { sw, turn, lw, lh, Xo, Yo, axisX, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
 }
 
 /**
@@ -127,67 +167,74 @@ export function lockLayout(o) {
 export function buildLock(wasm, o, labels) {
   const k = makeKit(wasm);
   const L = lockLayout(o);
-  const { Xo, Yo, axisX, zc, armW, Lh, ak, xEnd, turn } = L;
+  const { Xo, Yo, axisX, zc, Lh, ak, xEnd, turn, yH, band, baseZ } = L;
+  const { CrossSection } = wasm;
   /** @type {string[]} */
   const notes = [];
+  /** A prism along Y from y0 to y1, from a profile in the XZ plane. @param {number[][]} pts @param {number} y0 @param {number} y1 */
+  const prismY = (pts, y0, y1) => {
+    const cs = k.keep(CrossSection.evenOdd([pts]));
+    return k.keep(k.keep(k.keep(cs.extrude(y1 - y0)).rotate([90, 0, 0])).translate([0, y1, 0]));
+  };
   try {
     // ---------- frame and hinge, built with the hinge on -X, then turned
-    const frameOuter = k.rboxTop(-Xo, -Yo, Xo, Yo, o.strapT - 0.05, o.armHeight, 2, 0.6);
-    const knuckles = [];
+    const z0 = L.plate ? 0 : baseZ - 0.05;
+    const frameParts = [k.rboxTop(-Xo, -Yo, Xo, Yo, z0, o.armHeight, 2, 0.6)];
     for (const s of [-1, 1]) {
-      const y0 = s > 0 ? ak + GAP_END : -Lh / 2, y1 = s > 0 ? Lh / 2 : -(ak + GAP_END);
-      knuckles.push(k.box([axisX - RK, y0, o.strapT - 0.05], [-Xo + 0.8, y1, zc]));
-      knuckles.push(k.box([axisX - RK, y0, zc - 0.01], [axisX, y1, zc + RK])); // flat on top, like the arm
-      knuckles.push(k.cylY(axisX, zc, y0, y1, RK));
+      const y0 = s > 0 ? yH + ak + GAP_END : yH - Lh / 2, y1 = s > 0 ? yH + Lh / 2 : yH - ak - GAP_END;
+      frameParts.push(k.box([axisX - RK, y0, z0], [-Xo + 0.8, y1, zc]));
+      frameParts.push(k.box([axisX - RK, y0, zc - 0.01], [axisX, y1, zc + RK])); // flat on top, like the arm
+      frameParts.push(k.cylY(axisX, zc, y0, y1, RK));
     }
-    let frame = k.union([frameOuter, ...knuckles]);
-    // snap dimples in the frame's top, under the arm's bumps
-    const bumpX = Xo - o.wall / 2;
-    const bumpYs = o.kind === 'decora' ? [-L.lh / 4, L.lh / 4] : [0];
+    if (L.plate) for (const [px, py] of [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]]) frameParts.push(k.cyl(px, py, 0, Math.min(PAD_H, o.armHeight - 0.6), PAD_R));
+    const lt = L.latch;
+    if (lt) {
+      // the nub: flat underneath (the hook catches it), sloped on top (the hook slides over it)
+      frameParts.push(prismY([[Xo - 0.4, lt.zNb], [Xo + lt.nubP, lt.zNb], [Xo + lt.nubP, lt.zNb + 0.6], [Xo - 0.4, lt.zNb + 1.0 + lt.nubP]], yH - lt.fw / 2, yH + lt.fw / 2));
+    }
+    let frame = k.union(frameParts);
     const cuts = [
       k.box([-L.lw / 2, -L.lh / 2, -1], [L.lw / 2, L.lh / 2, o.armHeight + 5]),
-      k.teardropY(axisX, zc, -Lh / 2 - 1, Lh / 2 + 1, o.pinBase / 2, 1),
+      k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinBase / 2, 1),
     ];
-    if (o.catchH > 0) for (const by of bumpYs) cuts.push(k.sphere(bumpX, by, o.armHeight - o.catchH - 0.1 + 1.2, 1.2));
+    if (L.plate) for (const [px, py] of [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]]) cuts.push(k.cyl(px, py, -1, DOWEL_DEPTH + 1, o.pinBase / 2));
     frame = k.cut(frame, cuts);
     frame = k.keep(frame.rotate([0, 0, turn]));
 
-    // ---------- strap, in gang coordinates
-    const S = L.strap;
-    let strap = k.rboxTop(S[0], S[1], S[2], S[3], 0, o.strapT, 3, 0.6);
-    const win = rotBox([-L.lw / 2, -L.lh / 2, L.lw / 2, L.lh / 2], turn);
-    const screwCuts = [k.box([win[0], win[1], -1], [win[2], win[3], o.strapT + 1])];
-    for (const sy of [-L.screwY, L.screwY]) {
-      screwCuts.push(k.cyl(0, sy, -1, o.strapT + 2, SCREW.hole / 2));
-      const cs = (SCREW.head - SCREW.hole) / 2;
-      screwCuts.push(k.cyl(0, sy, o.strapT - cs, cs + 0.01, SCREW.hole / 2, SCREW.head / 2));
-      screwCuts.push(k.cyl(0, sy, o.strapT, 20, SCREW.head / 2 + 0.3)); // room for the driver above the head
+    // ---------- strap, in gang coordinates (over the plate you have)
+    let base = frame;
+    if (!L.plate) {
+      const S = L.strap;
+      const strap = k.rboxTop(S[0], S[1], S[2], S[3], 0, o.strapT, 3, 0.6);
+      const win = rotBox([-L.lw / 2, -L.lh / 2, L.lw / 2, L.lh / 2], turn);
+      const screwCuts = [k.box([win[0], win[1], -1], [win[2], win[3], o.strapT + 1])];
+      for (const sy of [-L.screwY, L.screwY]) {
+        screwCuts.push(k.cyl(0, sy, -1, o.strapT + 2, SCREW.hole / 2));
+        const cs = (SCREW.head - SCREW.hole) / 2;
+        screwCuts.push(k.cyl(0, sy, o.strapT - cs, cs + 0.01, SCREW.hole / 2, SCREW.head / 2));
+        screwCuts.push(k.cyl(0, sy, o.strapT, 20, SCREW.head / 2 + 0.3)); // room for the driver above the head
+      }
+      base = k.cut(k.union([strap, frame]), screwCuts);
+      if (o.strapT - (SCREW.head - SCREW.hole) / 2 < 0.4) notes.push('The strap is thin for the screw heads; make it at least 2.2 mm.');
     }
-    let base = k.cut(k.union([strap, frame]), screwCuts);
-    if (o.strapT - (SCREW.head - SCREW.hole) / 2 < 0.4) notes.push('The strap is thin for the screw heads; make it at least 2.2 mm.');
 
     // ---------- arm or lid, with the hinge on -X, closed, then turned
-    let arm = k.rbox(axisX, -armW / 2, xEnd, armW / 2, o.armHeight, L.armTop, 0.01);
-    if (xEnd > Xo) {
-      // round the corners at the free end
-      const tip = k.rbox(axisX + 1, -armW / 2, xEnd, armW / 2, o.armHeight, L.armTop, Math.min(3, armW / 2));
-      const root = k.box([axisX, -armW / 2, o.armHeight], [axisX + 6, armW / 2, L.armTop]);
-      arm = k.union([tip, root]);
+    const r = Math.min(3, L.bandH / 2);
+    const tip = k.rbox(axisX + 1, band[0], xEnd, band[1], o.armHeight, L.armTop, r);
+    const root = k.box([axisX, band[0], o.armHeight], [axisX + 6, band[1], L.armTop]);
+    const armParts = [tip, root, k.cylY(axisX, zc, yH - ak, yH + ak, RK), k.box([axisX - RK, yH - ak, zc], [axisX, yH + ak, L.armTop])];
+    if (lt) {
+      // a springy finger hangs from the arm's free end; its hook snaps under the nub
+      armParts.push(k.box([lt.fx, yH - lt.fw / 2, lt.hookBot], [lt.fx + lt.ft, yH + lt.fw / 2, o.armHeight + 0.01]));
+      armParts.push(prismY([[lt.fx + 0.01, lt.hookTop], [lt.fx - lt.hookP, lt.hookTop], [lt.fx - lt.hookP, lt.hookTop - 0.5], [lt.fx + 0.01, lt.hookTop - 0.5 - lt.hookP]], yH - lt.fw / 2, yH + lt.fw / 2));
     }
-    const armParts = [arm, k.cylY(axisX, zc, -ak, ak, RK), k.box([axisX - RK, -ak, zc], [axisX, ak, L.armTop])];
-    if (o.catchH > 0) {
-      for (const by of bumpYs) {
-        const sph = k.sphere(bumpX, by, o.armHeight - o.catchH + 1.0, 1.0);
-        armParts.push(k.keep(sph.intersect(k.box([bumpX - 2, by - 2, o.armHeight - 2], [bumpX + 2, by + 2, o.armHeight + 0.01]))));
-      }
-    }
-    arm = k.union(armParts);
+    let arm = k.union(armParts);
     const notch = [];
     for (const s of [-1, 1]) {
-      const y0 = s > 0 ? ak : -(Lh / 2 + GAP_END + 0.2), y1 = s > 0 ? Lh / 2 + GAP_END + 0.2 : -ak;
+      const y0 = s > 0 ? yH + ak : yH - (Lh / 2 + GAP_END + 0.2), y1 = s > 0 ? yH + Lh / 2 + GAP_END + 0.2 : yH - ak;
       notch.push(k.box([axisX - RK - 2, y0, o.armHeight - 5], [-Xo + 1.2, y1, L.armTop + 1]));
     }
-    notch.push(k.teardropY(axisX, zc, -Lh / 2 - 1, Lh / 2 + 1, o.pinArm / 2, -1));
+    notch.push(k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinArm / 2, -1));
     arm = k.cut(arm, notch);
     arm = k.keep(arm.rotate([0, 0, turn]));
 
@@ -207,7 +254,7 @@ export function buildLock(wasm, o, labels) {
         const inArm = k.keep(placed.intersect(arm));
         arm = k.keep(arm.subtract(placed));
         if (spec.mode === 'inlay') armLabel = inArm;
-        if (shape.height < 3) notes.push('The arm label is under 3 mm tall; fewer words will print sharper.');
+        if (shape.height < 3) notes.push(`The ${o.kind === 'decora' || o.cover === 'full' ? 'lid' : 'arm'} label is under 3 mm tall; fewer words will print sharper.`);
       }
     }
     for (const p of L.panels) {
@@ -227,19 +274,21 @@ export function buildLock(wasm, o, labels) {
 
     // ---------- print poses: base flat on the bed as it is; arm face down
     const flip = (/** @type {any} */ m) => k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, L.armTop]));
+    const lidName = o.kind === 'decora' || o.cover === 'full' ? 'Lid' : 'Arm';
+    const sw = o.kind === 'decora' ? 'Decora' : 'Toggle';
     /** @type {Part[]} */
     const parts = [];
-    const basePieces = [{ name: 'Lock base', wall: toMesh(base), print: toMesh(base), filament: 1 }];
+    const basePieces = [{ name: L.plate ? 'Lock frame' : 'Lock base', wall: toMesh(base), print: toMesh(base), filament: 1 }];
     if (panelLabels.length) {
       const pl = k.union(panelLabels);
       basePieces.push({ name: 'Panel label', wall: toMesh(pl), print: toMesh(pl), filament: 2 });
     }
-    parts.push({ name: o.kind === 'decora' ? 'Decora lock base' : 'Toggle lock base', role: 'base', pieces: basePieces, hinge: null });
-    const armPieces = [{ name: o.kind === 'decora' ? 'Lid' : 'Arm', wall: toMesh(arm), print: toMesh(flip(arm)), filament: 1 }];
+    parts.push({ name: `${sw} lock ${L.plate ? 'frame' : 'base'}`, role: 'base', pieces: basePieces, hinge: null });
+    const armPieces = [{ name: lidName, wall: toMesh(arm), print: toMesh(flip(arm)), filament: 1 }];
     if (armLabel) armPieces.push({ name: 'Label', wall: toMesh(armLabel), print: toMesh(flip(armLabel)), filament: 2 });
     const [px, py] = rot2(axisX, 0, turn);
     const [dx, dy] = rot2(0, -1, turn); // turning about local -Y lifts the free end out from the wall
-    parts.push({ name: o.kind === 'decora' ? 'Decora lock lid' : 'Toggle lock arm', role: 'arm', pieces: armPieces, hinge: { point: [px, py, zc], dir: [dx, dy, 0], angleMax: 180 } });
+    parts.push({ name: `${sw} lock ${lidName.toLowerCase()}`, role: 'arm', pieces: armPieces, hinge: { point: [px, py, zc], dir: [dx, dy, 0], angleMax: 180 } });
     return { parts, notes, layout: L };
   } finally {
     k.free();

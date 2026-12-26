@@ -90,3 +90,8 @@ body { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow
   .stage-col { order: -1; }
   .stage { min-height: 60vh; }
 }
+.picks { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .3rem; }
+.pick { display: inline-flex; align-items: center; gap: .3rem; padding: .2rem .55rem; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font: inherit; font-size: .8rem; cursor: pointer; }
+.pick:hover { border-color: var(--accent); }
+.pick svg { width: 15px; height: 15px; }
+.no-3d { padding: 1rem 1.2rem; max-width: 26rem; }

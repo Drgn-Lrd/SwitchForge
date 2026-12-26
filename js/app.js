@@ -6,7 +6,7 @@ import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
 import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
 import { FONTS, loadFonts } from './label.js';
 import { ICON_GROUPS, getIcon, isBuiltIn, loadAllIcons, allLoaded, searchIcons, iconTokens } from './icons.js';
-import { DEFAULT_SETTINGS, newGang, upgradeGang, buildAll, BED } from './model.js';
+import { DEFAULT_SETTINGS, newGang, upgradeGang, buildAll, BED, LABEL_PICKS } from './model.js';
 import { layoutOnBed, write3mf } from './export3mf.js';
 import { Viewer } from './viewer.js';
 
@@ -25,7 +25,18 @@ const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } cat
 let wasm = null;
 let last = /** @type {ReturnType<typeof buildAll> | null} */ (null);
 const plateCache = new Map();
-const viewer = new Viewer($('viewport'));
+/** @type {any} */
+let viewer;
+try {
+  viewer = new Viewer($('viewport'));
+} catch (e) {
+  // no WebGL here: everything but the 3D preview still works
+  const note = document.createElement('p');
+  note.className = 'small mk-muted no-3d';
+  note.textContent = 'The 3D preview needs WebGL, which this browser has turned off. Everything else, Save 3MF included, still works.';
+  $('viewport').append(note);
+  viewer = { colors: {}, applyTheme() {}, show() {}, setMode() {}, frame() {}, setOpen() {} };
+}
 
 // ---------- sliders bound to settings
 /** @type {[string, string, string, (v: number) => string][]} id, settings path, output id, format */
@@ -43,7 +54,9 @@ const SLIDERS = [
   ['d-reach', 'decora.reach', 'o-d-reach', (v) => `${v} mm`],
   ['pin-base', 'pinBase', 'o-pin-base', (v) => `${v.toFixed(2)} mm`],
   ['pin-arm', 'pinArm', 'o-pin-arm', (v) => `${v.toFixed(2)} mm`],
-  ['catch', 'catchH', 'o-catch', (v) => (v ? `${v.toFixed(1)} mm` : 'off')],
+  ['catch', 'latch', 'o-catch', (v) => (v ? `${v.toFixed(1)} mm` : 'off')],
+  ['t-full', 'toggle.fullHeight', 'o-t-full', (v) => `${v} mm`],
+  ['d-cover', 'decora.coverFrac', 'o-d-cover', (v) => `${Math.round(v * 100)}% of the rocker`],
   ['strap', 'strapT', 'o-strap', (v) => `${v.toFixed(1)} mm`],
   ['p-depth', 'plate.depth', 'o-p-depth', (v) => `${v} mm`],
   ['p-face', 'plate.face', 'o-p-face', (v) => `${v.toFixed(1)} mm`],
@@ -95,8 +108,8 @@ printPlate.onchange = () => { S.printPlate = printPlate.checked; renderGangs(); 
 /** @type {HTMLTextAreaElement | null} */
 let iconTarget = null;
 
-/** @param {string} label @param {string} value @param {(v: string) => void} set @param {string} [placeholder] */
-function textField(label, value, set, placeholder = '') {
+/** @param {string} label @param {string} value @param {(v: string) => void} set @param {string} [placeholder] @param {string[]} [picks] */
+function textField(label, value, set, placeholder = '', picks = []) {
   const wrap = document.createElement('label');
   wrap.append(label);
   const row = document.createElement('div');
@@ -114,6 +127,21 @@ function textField(label, value, set, placeholder = '') {
   btn.onclick = () => openIcons(ta);
   row.append(ta, btn);
   wrap.append(row);
+  if (picks.length) {
+    const chips = document.createElement('div');
+    chips.className = 'picks';
+    for (const pk of picks) {
+      const c = document.createElement('button');
+      c.type = 'button';
+      c.className = 'pick';
+      c.textContent = pk.replace(/\{([a-z0-9-]+)\}/g, '').trim();
+      c.prepend(...(/\{([a-z0-9-]+)\}/.exec(pk) ? [iconSvg(/** @type {string[]} */ (/\{([a-z0-9-]+)\}/.exec(pk))[1])] : []));
+      c.title = pk;
+      c.onclick = (ev) => { ev.preventDefault(); ta.value = pk; ta.dispatchEvent(new Event('input')); };
+      chips.append(c);
+    }
+    wrap.append(chips);
+  }
   return wrap;
 }
 
@@ -172,18 +200,27 @@ function renderGangs() {
       lock.append(cb, ' Lock cover');
       card.append(lock);
       if (g.lock) {
-        const hinges = /** @type {[string, string][]} */ ([['left', 'Hinge on the left'], ['right', 'Hinge on the right']]);
-        if (g.kind === 'decora') hinges.push(['top', 'Hinge on top (lid flips up)']);
-        card.append(selectField('Hinge', hinges, g.hinge, (v) => { g.hinge = /** @type {any} */ (v); }));
-        card.append(textField(g.kind === 'decora' ? 'Label on the lid' : 'Label on the arm', g.armText, (v) => { g.armText = v; }, 'Ring 📹'));
-        if (g.kind === 'toggle') {
+        const covers = /** @type {[string, string][]} */ (g.kind === 'decora'
+          ? [['bottom', 'Lid over the bottom half'], ['top', 'Lid over the top half'], ['full', 'Lid over the whole rocker']]
+          : [['arm', 'An arm across the middle'], ['full', 'A lid over the whole toggle']]);
+        if (!covers.some(([v]) => v === g.cover)) g.cover = /** @type {any} */ (covers[0][0]);
+        card.append(selectField('Covers', covers, g.cover, (v) => { g.cover = /** @type {any} */ (v); }));
+        if (g.kind === 'decora' && g.cover !== 'full') {
+          const p = document.createElement('p');
+          p.className = 'small mk-muted';
+          p.textContent = 'Cover the half that sticks out when the switch is set the way you want to keep it. Pressing that half is what would flip it.';
+          card.append(p);
+        }
+        card.append(selectField('Hinge', [['left', 'Hinge on the left'], ['right', 'Hinge on the right']], g.hinge, (v) => { g.hinge = /** @type {any} */ (v); }));
+        card.append(textField(g.kind === 'decora' || g.cover === 'full' ? 'Label on the lid' : 'Label on the arm', g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
+        if (g.kind === 'toggle' && !S.printPlate) {
           card.append(selectField('Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']], g.panel, (v) => { g.panel = /** @type {any} */ (v); }));
-          if (g.panel !== 'none') card.append(textField('Panel label', g.panelText, (v) => { g.panelText = v; }, 'Same as the arm'));
+          if (g.panel !== 'none') card.append(textField('Panel label', g.panelText, (v) => { g.panelText = v; }, 'Same as the arm', LABEL_PICKS));
         }
       }
     }
     if (S.printPlate) {
-      card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : ''));
+      card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : '', LABEL_PICKS));
       if (g.kind !== 'blank') card.append(selectField('Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']], g.platePos, (v) => { g.platePos = /** @type {any} */ (v); }));
     }
     list.append(card);
@@ -322,7 +359,15 @@ async function rebuild() {
   try {
     last = buildAll(wasm, S, plateCache);
   } catch (e) {
-    $('status').textContent = 'Could not build: ' + (e instanceof Error ? e.message : String(e));
+    const msg = 'Could not build this: ' + (e instanceof Error ? e.message : String(e));
+    $('status').textContent = msg;
+    const res = $('result');
+    res.textContent = '';
+    const li = document.createElement('li');
+    li.className = 'warn';
+    li.textContent = msg;
+    res.append(li);
+    console.error(e);
     return;
   }
   showLast();

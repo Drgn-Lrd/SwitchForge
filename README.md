@@ -9,9 +9,15 @@ It runs entirely in your browser: nothing is uploaded.
 
 - **Toggle lock cover:** goes over the wall plate you have and is held by the plate's own two screws (a little longer
   ones). A raised frame stands around the toggle, and an arm on a hinge flips over it. The arm crosses in front of the
-  lever's pivot, so the lever stays up or down, whichever way it was set. The arm swings aside to free it.
-- **Decora lock cover:** the same idea for rocker switches, with a lid that covers the whole rocker. The hinge can go on
-  the left, the right or the top (the lid then flips up), which helps on multi-gang plates.
+  lever's pivot, so the lever stays up or down, whichever way it was set. The arm swings aside to free it. Or choose a
+  lid that covers the whole toggle.
+- **Decora lock cover:** the same idea for rocker switches. By default the lid covers only the half of the rocker that
+  sticks out when the switch is set the way you want to keep it (top or bottom, 25 to 60% of the rocker), so the switch
+  still shows. A lid over the whole rocker is a choice too. The hinge goes on the left or the right.
+- **Latch:** a springy finger under the arm's or lid's tab has a hook that snaps under a nub on the frame, so the lock
+  stays shut until you pull the tab out a little.
+- **On a printed plate:** when you print the wall plate too, the lock drops its strap. Its frame sits right on the
+  plate, held by 4 short pieces of 1.75 mm filament as dowels in matching holes (a drop of glue if you like).
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.
 - **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora, keystone or blank, in standard, midway or
   jumbo size, with a label for each gang. It prints face down, so the labels are the first layers on the bed.
@@ -39,14 +45,14 @@ line up with every switch box.
 
 The hinge pin is a piece of 1.75 mm filament, cut to the length the page shows (22 mm for a toggle lock, 50 mm for a
 Decora lid). The frame's knuckles hold the pin (1.95 mm hole) and the arm turns on it (2.05 mm), both teardrop shaped
-so they print without supports. A small snap bump keeps the arm shut. Every size is a slider.
+so they print without supports. Every size is a slider, and the latch's grip is one too (0 turns it off).
 
 ## Printing
 
-- The lock base prints strap side down; the arm or lid prints face down; the plate prints face down. No supports.
+- The lock base prints strap side down (the frame on its own on a printed plate); the arm or lid prints face down; the plate prints face down. No supports.
 - The 3MF is laid out for a 270 mm bed (Snapmaker U1). Snapmaker Orca, OrcaSlicer and Bambu Studio read the label's
   filament from the file; if a slicer doesn't, set the Label part's filament by hand.
-- Screws: the plate's #6-32 screws go through the lock's strap as well, so use screws about 1/8 in (3 mm) longer than
+- Screws: on the plate you have, its #6-32 screws go through the lock's strap as well, so use screws about 1/8 in (3 mm) longer than
   the plate's own. 1/2 in usually works.
 
 ## How it's built

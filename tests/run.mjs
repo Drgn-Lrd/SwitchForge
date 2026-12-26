@@ -128,14 +128,20 @@ if (NC) {
 console.log('Lock covers');
 const combos = [];
 for (const kind of /** @type {('toggle'|'decora')[]} */ (['toggle', 'decora'])) {
-  for (const hinge of /** @type {('left'|'right'|'top')[]} */ (kind === 'decora' ? ['left', 'right', 'top'] : ['left', 'right'])) {
-    for (const panel of /** @type {('none'|'both')[]} */ (kind === 'toggle' ? ['none', 'both'] : ['none'])) combos.push({ kind, hinge, panel });
+  for (const hinge of /** @type {('left'|'right')[]} */ (['left', 'right'])) {
+    for (const cover of /** @type {any[]} */ (kind === 'decora' ? ['bottom', 'top', 'full'] : ['arm', 'full'])) {
+      for (const mount of /** @type {('cover'|'plate')[]} */ (['cover', 'plate'])) {
+        const panel = /** @type {'none'|'both'} */ (kind === 'toggle' && mount === 'cover' && cover === 'arm' && hinge === 'left' ? 'both' : 'none');
+        combos.push({ kind, hinge, cover, mount, panel });
+      }
+    }
   }
 }
 for (const c of combos) {
-  await test(`${c.kind} lock, hinge ${c.hinge}, panels ${c.panel}`, () => {
-    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel };
-    const r = buildLock(wasm, o, { arm: spec(c.kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring 📹'), panel: spec('Ring') });
+  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}`, () => {
+    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: c.kind === 'toggle' && c.cover === 'full' ? 16 : LOCK_DEFAULTS[c.kind].armHeight };
+    const L = lockLayout(o);
+    const r = buildLock(wasm, o, { arm: spec(c.kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring {cctv}'), panel: spec('Ring') });
     assert(!r.notes.length, r.notes.join(' '));
     const base = r.parts[0], arm = r.parts[1];
     const B = base.pieces[0].wall, A = arm.pieces[0].wall;
@@ -160,10 +166,21 @@ for (const c of combos) {
     // opening lifts the free end away from the wall first
     const at45 = meshBounds(turnAbout(A, h.point, h.dir, 45));
     assert(at45.max[2] > meshBounds(A).max[2] + 3, 'the arm should swing out from the wall');
+    // the latch: a finger hangs below the arm, close to the plate, and its hook sits under the nub
+    assert(meshBounds(A).min[2] < L.latch.hookTop + 0.01 && meshBounds(A).min[2] > 0.2, `latch finger reaches ${meshBounds(A).min[2].toFixed(2)}`);
+    // a half lid leaves the other half of the rocker uncovered
+    if (c.kind === 'decora' && c.cover !== 'full') {
+      const other = c.cover === 'bottom' ? [-10, 8, 20, 30] : [-10, -30, 20, -8];
+      const probe = wasm.Manifold.cube([other[2], other[3] - other[1], 30]).translate([other[0], other[1], 1]);
+      const S2 = solid(A);
+      const ii = S2.intersect(probe);
+      assert(ii.volume() < 0.01, 'the half lid covers the other half');
+      S2.delete(); ii.delete(); probe.delete();
+    }
+    if (c.mount === 'plate') assert(L.dowels.length === 4, 'no dowels');
     // the pin hole runs clear through both parts
-    const L = lockLayout(o);
     const pinR = 0.85;
-    const pin = wasm.Manifold.cylinder(L.Lh + 2, pinR, pinR, 24).rotate([-90, 0, 0]).translate([L.axisX, -L.Lh / 2 - 1, L.zc]).rotate([0, 0, L.turn]);
+    const pin = wasm.Manifold.cylinder(L.Lh + 2, pinR, pinR, 24).rotate([-90, 0, 0]).translate([L.axisX, L.yH - L.Lh / 2 - 1, L.zc]).rotate([0, 0, L.turn]);
     for (const [nm, m] of [['base', B], ['arm', A]]) {
       const S = solid(/** @type {any} */ (m));
       const i = S.intersect(pin);
@@ -211,12 +228,42 @@ await test('cut-in labels leave a recess and no second part', () => {
   const r = buildLock(wasm, LOCK_DEFAULTS.toggle, { arm: { .../** @type {any} */ (spec('Ring')), mode: 'cut' }, panel: null });
   assert(r.parts[1].pieces.length === 1, 'a label part was made');
 });
-await test('two Decora locks with left hinges fit side by side', () => {
+await test('two Decora locks fit side by side with the hinges facing out', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('decora'), newGang('decora')];
   s.gangs.forEach((g) => { g.armText = ''; });
+  s.gangs[1].hinge = 'right';
   const r = buildAll(wasm, s);
-  assert(!r.info.some((i) => /overlap/.test(i.text)), r.info.map((i) => i.text).join(' | '));
+  assert(!r.info.some((i) => /run into/.test(i.text)), r.info.map((i) => i.text).join(' | '));
+  s.gangs[1].hinge = 'left';
+  const r2 = buildAll(wasm, s);
+  assert(r2.info.some((i) => /run into/.test(i.text)), 'a latch running into the next hinge should be reported');
+});
+await test('a lock on a printed plate sits on dowels, with matching holes in the plate', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle')];
+  s.gangs[0].armText = '';
+  s.printPlate = true;
+  const r = buildAll(wasm, s);
+  const plate = /** @type {any} */ (r.parts.find((p) => p.role === 'plate'));
+  const frame = /** @type {any} */ (r.parts.find((p) => p.role === 'base'));
+  assert(frame.pieces[0].name === 'Lock frame', 'no strap-free frame');
+  const fb = meshBounds(frame.pieces[0].wall);
+  assert(fb.max[1] - fb.min[1] < 50, 'the frame should not reach the screws');
+  // the frame sits on the plate's face and doesn't run into it
+  const P = plate.pieces[0].wall;
+  const F = { positions: frame.pieces[0].wall.positions.map((v, j) => (j % 3 === 2 ? v + frame.offset[2] : v)), indices: frame.pieces[0].wall.indices };
+  assert(overlap(F, P) < 0.05, 'the frame runs into the plate');
+  // a dowel hole in the plate under each pad
+  const L = lockLayout({ ...LOCK_DEFAULTS.toggle, mount: 'plate' });
+  const M = solid(P);
+  for (const [x, y] of L.dowels) {
+    const probe = wasm.Manifold.cylinder(1.8, 0.8, 0.8, 16).translate([x, y, frame.offset[2] - 1.9]);
+    const i = M.intersect(probe);
+    assert(i.volume() < 0.01, 'no dowel hole in the plate');
+    i.delete(); probe.delete();
+  }
+  M.delete();
 });
 
 console.log('Printed plates');

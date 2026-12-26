@@ -14,7 +14,8 @@ import { buildPlate, PLATE_DEFAULTS } from './plate.js';
  * @property {string[]} portTexts a label for each keystone port
  * @property {'right'|'left'} portSide where a single column's port labels go
  * @property {boolean} lock
- * @property {'left'|'right'|'top'} hinge
+ * @property {'left'|'right'} hinge
+ * @property {'arm'|'full'|'top'|'bottom'} cover toggle: arm or full; Decora: top half, bottom half or full
  * @property {string} armText label on the arm or lid
  * @property {'none'|'below'|'above'|'both'} panel label panels on a toggle lock's strap
  * @property {string} panelText blank: same as the arm
@@ -24,10 +25,13 @@ import { buildPlate, PLATE_DEFAULTS } from './plate.js';
 
 export const BED = { x: 270, y: 270 }; // Snapmaker U1
 
+/** Quick picks for a label. */
+export const LABEL_PICKS = ['Ring {cctv}', 'Hue {smart-bulb}', 'Internet {house-wifi}'];
+
 /** @returns {GangChoice} */
 export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ ('toggle')) {
   return {
-    kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'left', armText: kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring 📹', panel: 'none', panelText: '',
+    kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'left', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
     plateText: '', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
   };
 }
@@ -37,6 +41,8 @@ export function upgradeGang(g) {
   const d = newGang(g?.kind ?? 'toggle');
   const out = { ...d, ...g };
   if (!Array.isArray(out.portTexts)) out.portTexts = d.portTexts;
+  if (out.hinge !== 'left' && out.hinge !== 'right') out.hinge = 'left';
+  if (!['arm', 'full', 'top', 'bottom'].includes(out.cover)) out.cover = d.cover;
   while (out.portTexts.length < 6) out.portTexts.push('');
   return out;
 }
@@ -51,11 +57,11 @@ export const DEFAULT_SETTINGS = {
   depth: 0.6,
   iconWeight: 2.4,
   thicken: 0.06,
-  toggle: { armHeight: 9, windowW: 16, windowH: 32, armW: 12, reach: 6 },
-  decora: { armHeight: 7, reach: 6 },
+  toggle: { armHeight: 9, fullHeight: 16, windowW: 16, windowH: 32, armW: 12, reach: 6 },
+  decora: { armHeight: 7, reach: 6, coverFrac: 0.45 },
   pinBase: 1.95,
   pinArm: 2.05,
-  catchH: 0.5,
+  latch: 0.5,
   strapT: 2.4,
   plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
 };
@@ -65,17 +71,28 @@ export const DEFAULT_SETTINGS = {
 export function lockOptions(s, g) {
   const kind = g.kind === 'decora' ? 'decora' : 'toggle';
   const base = LOCK_DEFAULTS[kind];
-  const per = kind === 'decora' ? s.decora : s.toggle;
-  return {
+  let cover = g.cover;
+  if (kind === 'toggle' && cover !== 'full') cover = 'arm';
+  if (kind === 'decora' && cover === 'arm') cover = 'bottom';
+  /** @type {import('./lock.js').LockOptions} */
+  const o = {
     ...base,
-    ...per,
-    hinge: kind === 'toggle' && g.hinge === 'top' ? 'left' : g.hinge,
+    windowW: kind === 'toggle' ? s.toggle.windowW : base.windowW,
+    windowH: kind === 'toggle' ? s.toggle.windowH : base.windowH,
+    armW: kind === 'toggle' ? s.toggle.armW : base.armW,
+    reach: kind === 'toggle' ? s.toggle.reach : s.decora.reach,
+    armHeight: kind === 'toggle' ? (cover === 'full' ? s.toggle.fullHeight : s.toggle.armHeight) : s.decora.armHeight,
+    coverFrac: s.decora.coverFrac,
+    cover,
+    hinge: g.hinge === 'right' ? 'right' : 'left',
     pinBase: s.pinBase,
     pinArm: s.pinArm,
-    catchH: s.catchH,
+    latch: s.latch,
     strapT: s.strapT,
-    panel: kind === 'toggle' ? g.panel : 'none',
+    panel: kind === 'toggle' && !s.printPlate ? g.panel : 'none',
+    mount: s.printPlate ? 'plate' : 'cover',
   };
+  return o;
 }
 
 /** @param {Settings} s @param {string} text @returns {import('./lock.js').LabelSpec | null} */
@@ -110,7 +127,9 @@ export function buildAll(wasm, s, cache = new Map()) {
   const out = [];
   /** @type {(number[] | null)[]} */
   const covered = [];
-  /** @type {{ i: number, box: number[], open: number[], hingeX: number, top: boolean }[]} */
+  /** @type {{ i: number, box: number[], reach: number[], open: number[], hingeX: number }[]} */
+  /** @type {number[][][]} */
+  const dowels = s.gangs.map(() => []);
   const strapBoxes = [];
   let pins = 0;
   s.gangs.forEach((g, i) => {
@@ -122,33 +141,37 @@ export function buildAll(wasm, s, cache = new Map()) {
     for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
     const L = res.layout;
     covered[i] = [L.strap[1], L.strap[3]];
-    strapBoxes.push({ i, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX), top: o.hinge === 'top' });
+    strapBoxes.push({ i, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX) });
+    dowels[i] = L.dowels.map(([x, y]) => [xs[i] + x, y]);
     const label = n > 1 ? ` (gang ${i + 1})` : '';
     for (const p of res.parts) {
       parts.push({ ...p, offset: [xs[i], 0, depth] });
       out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
     }
     pins++;
-    info.push({ text: `${tag(i)}${SWITCHES[g.kind].name} lock: a base and ${g.kind === 'decora' ? 'a lid' : 'an arm'}, joined by a ${pinLength(o)} mm piece of 1.75 mm filament as the hinge pin.`, kind: 'ok' });
+    const lid = g.kind === 'decora' || o.cover === 'full' ? 'a lid' : 'an arm';
+    info.push({ text: L.plate
+      ? `${tag(i)}${SWITCHES[g.kind].name} lock: a frame that sits on the printed plate and ${lid}. The hinge pin is a ${pinLength(o)} mm piece of 1.75 mm filament, and 4 more pieces, 4 mm each, are dowels that hold the frame to the plate (add a drop of glue if you like).`
+      : `${tag(i)}${SWITCHES[g.kind].name} lock: a base and ${lid}, joined by a ${pinLength(o)} mm piece of 1.75 mm filament as the hinge pin.`, kind: 'ok' });
+
   });
   // neighbors: covers that touch, or an arm that opens onto the next cover
   for (const a of strapBoxes) for (const b of strapBoxes) {
     if (b.i !== a.i + 1) continue;
-    if (a.box[2] > b.box[0] + 0.01) info.push({ text: `The lock covers on gangs ${a.i + 1} and ${b.i + 1} overlap by ${(a.box[2] - b.box[0]).toFixed(1)} mm. Try the hinge on the other side, or on top for Decora.`, kind: 'warn' });
+    const over = Math.max(a.reach[2] - b.box[0], a.box[2] - b.reach[0]);
+    if (over > 0.01) info.push({ text: `The locks on gangs ${a.i + 1} and ${b.i + 1} run into each other by ${over.toFixed(1)} mm. Try one hinge on the other side.`, kind: 'warn' });
   }
-  for (const a of strapBoxes) for (const b of strapBoxes) {
-    if (a.i === b.i || a.top) continue;
-    // the open arm lies across [lo, hi] in X; anything of the neighbor's there holds it short of flat
+  for (const a of strapBoxes) {
+    // the open arm lies across [lo, hi] in X; the nearest neighbor there holds it short of flat
     const lo = Math.min(a.open[0], a.hingeX), hi = Math.max(a.open[0], a.hingeX);
-    if (lo < b.box[2] && hi > b.box[0]) {
-      info.push({ text: `Gang ${a.i + 1}'s ${s.gangs[a.i].kind === 'decora' ? 'lid' : 'arm'} opens onto gang ${b.i + 1}'s cover and rests on it, short of fully open. The hinge on the other side opens it the other way.`, kind: 'wip' });
-    }
+    const hits = strapBoxes.filter((b) => b.i !== a.i && lo < b.box[2] && hi > b.box[0]).sort((p, q) => Math.abs(p.i - a.i) - Math.abs(q.i - a.i));
+    if (hits.length) info.push({ text: `Gang ${a.i + 1}'s ${s.gangs[a.i].kind === 'decora' || s.gangs[a.i].cover === 'full' ? 'lid' : 'arm'} opens onto gang ${hits[0].i + 1}'s lock and rests on it, short of fully open. A hinge on the other side opens it the other way.`, kind: 'wip' });
   }
   /** @type {import('./viewer.js').ViewPart | null} */
   let stockPlate = null;
   const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit };
   if (s.printPlate) {
-    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, g.plateText), labelPos: g.platePos, covered: covered[i], ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [] }));
+    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, g.plateText), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: s.pinBase, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [] }));
     const res = buildPlate(wasm, gangs, plateOpts);
     for (const note of res.notes) info.push({ text: note, kind: 'warn' });
     parts.push({ ...res.part, offset: [0, 0, 0] });
@@ -164,7 +187,8 @@ export function buildAll(wasm, s, cache = new Map()) {
     }
     stockPlate = cache.get(key);
   }
-  if (pins) {
+  if (pins && s.latch > 0) info.push({ text: `A hook under ${pins > 1 ? 'each lock’s' : 'the'} finger tab snaps under a nub on the frame and holds it shut. Pull the tab out a little to open it.`, kind: 'ok' });
+  if (pins && !s.printPlate) {
     info.push({ text: 'Screws: the plate’s two #6-32 screws go through the lock too, so use screws about 1/8 in (3 mm) longer than the plate’s own. 1/2 in usually works.', kind: 'ok' });
   }
   const anyLabel = out.some((p) => p.pieces.some((q) => q.filament === 2));

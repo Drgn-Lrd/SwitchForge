@@ -27,6 +27,8 @@ export const PLATE_DEFAULTS = { size: 'standard', depth: 5.5, face: 2.6, skirt: 
  * @property {number} [ports] keystone ports: 1, 2, 3, 4 or 6
  * @property {(import('./lock.js').LabelSpec | null)[]} [portLabels] a label beside each keystone port
  * @property {'right'|'left'} [portSide] which side of a single column the port labels go
+ * @property {number[][]} [dowels] holes for a lock frame's filament dowels, in plate coordinates
+ * @property {number} [dowelD] dowel hole diameter, mm
  * @property {import('./lock.js').LabelSpec | null} label
  * @property {'below'|'above'} labelPos
  * @property {number[] | null} covered y range [y0, y1] that a lock cover's strap hides, or null
@@ -116,6 +118,7 @@ export function buildPlate(wasm, gangs, o) {
           if (o.face > o.jackPanel + 0.05) cuts.push(k.box([x - jw / 2 - 2, q.y - jh / 2 - 2, D - o.face - 1], [x + jw / 2 + 2, q.y + jh / 2 + 2, D - o.jackPanel]));
         }
       }
+      for (const [x, y] of g.dowels ?? []) cuts.push(k.cyl(x, y, D - 2, 3, (g.dowelD ?? 1.95) / 2));
       for (const sy of [-sw.screwGap / 2, sw.screwGap / 2]) {
         bosses.push(k.cyl(cx, sy, 0.2, D - o.face - 0.1, 4.5));
         cuts.push(k.cyl(cx, sy, -1, D + 2, SCREW.hole / 2));
@@ -127,13 +130,21 @@ export function buildPlate(wasm, gangs, o) {
     const labels = [];
     gangs.forEach((g, i) => {
       if (!g.label?.text.trim()) return;
-      const box = gangLabelBox(g, xs[i], n, o);
+      let box = gangLabelBox(g, xs[i], n, o);
       if (!box) {
         notes.push(`Gang ${i + 1}: there's no room for a label ${g.labelPos} on this plate size.`);
         return;
       }
       if (g.covered && box[1] < g.covered[1] && box[3] > g.covered[0]) {
-        notes.push(`Gang ${i + 1}: the lock cover hides the plate's label there; put it on the ${g.kind === 'decora' ? 'lid' : 'arm or a panel'}${g.kind === 'toggle' ? ', or move the plate label' : ''}.`);
+        // keep the part of the label's space that the lock leaves showing
+        const above = [box[0], Math.max(box[1], g.covered[1] + 0.8), box[2], box[3]];
+        const below = [box[0], box[1], box[2], Math.min(box[3], g.covered[0] - 0.8)];
+        const best = above[3] - above[1] >= below[3] - below[1] ? above : below;
+        if (best[3] - best[1] < 3.5) {
+          notes.push(`Gang ${i + 1}: the lock covers the plate's label there; put it on the ${g.kind === 'decora' ? 'lid' : 'arm'}${g.kind === 'toggle' ? ', or move the plate label' : ''}.`);
+          return;
+        }
+        box = best;
       }
       const spec = g.label;
       const shape = labelShape(spec.text, spec.style, { maxW: box[2] - box[0], maxH: Math.min(spec.maxH, box[3] - box[1]) });

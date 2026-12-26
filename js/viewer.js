@@ -5,7 +5,6 @@
  * Wall coordinates: X right, Y up, Z out of the wall.
  */
 import * as THREE from '../../mesh-kit/v0.7.1/lib/three.js';
-import { keystonePorts } from './dims.js';
 
 /** @param {string} name @param {string} [fallback] */
 function cssColor(name, fallback = '#888888') {
@@ -163,35 +162,13 @@ export class Viewer {
     }
   }
 
-  /** @param {ViewSwitch} sw @param {number} D plate depth */
+  /** A plain backing behind the gang's openings, so they read as openings. @param {ViewSwitch} sw @param {number} D plate depth */
   switchModel(sw, D) {
     const g = new THREE.Group();
-    const mat = new THREE.MeshStandardMaterial({ color: 0xf7f6f1, roughness: 0.55 });
-    if (sw.kind === 'toggle') {
-      // the lever, pivoting a little behind the plate, set to on (up)
-      const len = 18;
-      const lever = new THREE.Mesh(new THREE.BoxGeometry(6.5, 4.2, len), mat);
-      lever.position.z = len / 2;
-      const pivot = new THREE.Group();
-      pivot.position.set(sw.x, 0, D - 4.5);
-      pivot.rotation.x = -0.62;
-      pivot.add(lever);
-      g.add(pivot);
-    } else if (sw.kind === 'keystone') {
-      const dark = new THREE.MeshStandardMaterial({ color: 0x2b2b2a, roughness: 0.6 });
-      for (const q of keystonePorts(sw.ports ?? 1)) {
-        const jack = new THREE.Mesh(new THREE.BoxGeometry(14.5, 16.5, 6), mat);
-        jack.position.set(sw.x + q.x, q.y, D - 2.6);
-        const hole = new THREE.Mesh(new THREE.BoxGeometry(11.6, 8.4, 0.4), dark);
-        hole.position.set(sw.x + q.x, q.y - 1.5, D + 0.45);
-        g.add(jack, hole);
-      }
-    } else if (sw.kind === 'decora') {
-      const rocker = new THREE.Mesh(new THREE.BoxGeometry(32.6, 66, 4), mat);
-      rocker.position.set(sw.x, 0, D + 0.8);
-      rocker.rotation.x = 0.04;
-      g.add(rocker);
-    }
+    if (sw.kind === 'blank') return g;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(40, 92, 0.6), new THREE.MeshStandardMaterial({ color: 0x8f8b84, roughness: 0.9 }));
+    back.position.set(sw.x, 0, Math.max(0.4, D - 3.4));
+    g.add(back);
     return g;
   }
 
