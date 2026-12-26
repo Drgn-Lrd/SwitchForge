@@ -109,10 +109,10 @@ export class Viewer {
 
   /**
    * @param {{ plateW: number, plateH: number, depth: number, switches: ViewSwitch[], parts: ViewPart[],
-   *   stockPlate: ViewPart | null, bed: { parts: { pieces: { positions: Float32Array, indices: Uint32Array, filament: number }[] }[], x: number, y: number } }} s
+   *   stockPlates: ViewPart[], bed: { parts: { pieces: { positions: Float32Array, indices: Uint32Array, filament: number }[] }[], x: number, y: number } }} s
    */
   show(s) {
-    this.plateH = s.plateH;
+    this.plateH = s.plates?.[0]?.h ?? s.plateH;
     this.clear(this.wallGroup);
     this.clear(this.bedGroup);
     this.arms = [];
@@ -123,12 +123,12 @@ export class Viewer {
     this.wallMesh = wall;
     this.wallGroup.add(wall);
     // a stock plate when none is being printed
-    const plates = s.stockPlate ? [s.stockPlate] : [];
+    const plates = s.stockPlates ?? [];
     for (const p of [...plates, ...s.parts]) {
       const g = new THREE.Group();
       for (const q of p.pieces) {
         if (!q.wall.indices.length) continue;
-        g.add(new THREE.Mesh(geometry(q.wall), this.material(q.filament, p === s.stockPlate)));
+        g.add(new THREE.Mesh(geometry(q.wall), this.material(q.filament, plates.includes(p))));
       }
       if (p.hinge) {
         // pivot: move the hinge axis to the origin, turn, move back
@@ -186,26 +186,26 @@ export class Viewer {
     };
     const op = /** @type {any} */ (SWITCHES[sw.kind]).opening;
     if (sw.kind === 'toggle') {
-      block(op.w, op.h, 0, D - 0.3, bodyMat, sw.x, 0);
+      block(op.w, op.h, 0, D - 0.3, bodyMat, sw.x, sw.y ?? 0);
       // the lever, from inside the body, set to on (up)
       // pivot about 5 mm behind the plate's face, tip about 8 mm out from it, tilted 37 degrees
       const len = 16.2;
       const lever = new THREE.Mesh(new THREE.BoxGeometry(6, 4, len), mat);
       lever.position.z = len / 2;
       const pivot = new THREE.Group();
-      pivot.position.set(sw.x, 0, D - 5);
+      pivot.position.set(sw.x, sw.y ?? 0, D - 5);
       pivot.rotation.x = -0.64;
       pivot.add(lever);
       g.add(pivot);
     } else if (sw.kind === 'decora') {
-      block(op.w, op.h, 0, D - 0.3, bodyMat, sw.x, 0);
+      block(op.w, op.h, 0, D - 0.3, bodyMat, sw.x, sw.y ?? 0);
       // the rocker, its top half pressed in and its bottom half standing out
-      const r = block(op.w - 0.8, op.h - 0.8, D - 0.6, D + 2.4, mat, sw.x, 0);
+      const r = block(op.w - 0.8, op.h - 0.8, D - 0.6, D + 2.4, mat, sw.x, sw.y ?? 0);
       r.rotation.x = -0.035;
     } else if (sw.kind === 'keystone') {
       for (const q of keystonePorts(sw.ports ?? 1)) {
-        block(KEYSTONE.w, KEYSTONE.h, 0, D - 0.6, mat, sw.x + q.x, q.y);
-        block(11.5, 9.5, D - 0.65, D - 0.55, dark, sw.x + q.x, q.y + 1.5); // the jack's socket
+        block(KEYSTONE.w, KEYSTONE.h, 0, D - 0.6, mat, sw.x + q.x, (sw.y ?? 0) + q.y);
+        block(11.5, 9.5, D - 0.65, D - 0.55, dark, sw.x + q.x, (sw.y ?? 0) + q.y + 1.5); // the jack's socket
       }
     }
     return g;
@@ -241,12 +241,12 @@ export class Viewer {
 
   /**
    * Center the wall view on one gang, close enough to work on it.
-   * @param {number} x the gang's center
+   * @param {number} x the gang's center @param {number} [y]
    */
-  focusOn(x) {
+  focusOn(x, y = 0) {
     if (this.mode !== 'wall') { this.mode = 'wall'; this.applyMode(); }
     const h = this.plateH || 115;
-    const box = new THREE.Box3(new THREE.Vector3(x - 36, -h / 2, 0), new THREE.Vector3(x + 36, h / 2, 25));
+    const box = new THREE.Box3(new THREE.Vector3(x - 36, y - h / 2, 0), new THREE.Vector3(x + 36, y + h / 2, 25));
     this.aim(box, new THREE.Vector3(0.3, 0.18, 1));
   }
 

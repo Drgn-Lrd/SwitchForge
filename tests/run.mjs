@@ -292,6 +292,21 @@ await test('12 gangs of locks for the plate you have split onto beds, each gang 
   beds.forEach((b, i) => { for (const p of b) { const g = /\(gang \d+\)/.exec(p.name)?.[0]; if (seen.has(g)) assert(seen.get(g) === i, `${g} split across beds`); seen.set(g, i); } });
   assert(seen.size === 12, `${seen.size} gangs on the beds`);
 });
+await test('more than 4 gangs show as faceplates of 4, stacked on one center line', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  for (const n of [6, 9, 12]) {
+    s.gangs = Array.from({ length: n }, () => Object.assign(newGang('toggle'), { armText: '' }));
+    const r = buildAll(wasm, s);
+    const want = Math.ceil(n / 4);
+    assert(r.stockPlates.length === want && r.plates.length === want, `${n} gangs: ${r.stockPlates.length} plates`);
+    const ys = r.plates.map((p) => p.y);
+    assert(ys.every((y, k) => k === 0 || y < ys[k - 1]), `plates not top to bottom: ${ys}`);
+    assert(r.plates.every((p) => p.x === 0), 'plates off the center line');
+    // gang 5 sits on the second plate, under the first
+    assert(r.switches[4].y < r.switches[0].y, 'gang 5 not under gang 1');
+    assert(!r.info.some((i) => /run into|opens onto gang 5/.test(i.text) && /gangs 4 and 5|gang 4's/.test(i.text)), 'gangs on different plates checked against each other');
+  }
+});
 await test('a lock on a printed plate sits on dowels, with matching holes in the plate', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle')];
@@ -374,7 +389,7 @@ for (const ports of [1, 2, 3, 4, 6]) {
       const r = buildAll(wasm, s);
       const tagParts = r.parts.filter((p) => /tag/i.test(p.name));
       assert(tagParts.length === (tags === 'joined' ? 1 : 2), `${tagParts.length} tag parts`);
-      const plate = /** @type {any} */ (r.stockPlate).pieces[0].wall;
+      const plate = /** @type {any} */ (r.stockPlates[0]).pieces[0].wall;
       for (const p of tagParts) {
         const body = p.pieces[0].wall;
         const m = solid(body);

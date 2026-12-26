@@ -574,8 +574,8 @@ function pickGang(i) {
   renderGangs();
   if (i >= 0 && last) {
     if ($('v-bed').getAttribute('aria-pressed') === 'true') $('v-wall').click();
-    const xs = last.switches.map((sw) => sw.x);
-    viewer.focusOn?.(xs[i] ?? 0);
+    const sw = last.switches[i];
+    viewer.focusOn?.(sw?.x ?? 0, sw?.y ?? 0);
   } else viewer.frame();
 }
 function closeGangMenu() {
@@ -940,7 +940,8 @@ function showLast() {
     depth: last.depth,
     switches: last.switches,
     parts: last.parts,
-    stockPlate: last.stockPlate,
+    stockPlates: last.stockPlates,
+    plates: last.plates,
     bed: { parts: laid.parts, x: BED.x, y: BED.y },
   });
 }

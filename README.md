@@ -20,7 +20,9 @@ It runs entirely in your browser: nothing is uploaded.
   the switch.
 - **Hinge:** printed pins on the arm that snap down slots into the frame's knuckles once and then turn (the default),
   or a piece of 1.75 mm filament as the pin.
-- **Up to 12 gangs:** locks and tags for the plate you have go up to 12 gangs; a printed plate goes up to 4. With
+- **Up to 12 gangs:** locks and tags for the plates you have go up to 12 gangs, shown as faceplates of up to 4: the
+  first on top, the next under it, and a third under that, all on one center line. Locks are only checked against
+  their neighbors on the same plate. A printed plate goes up to 4 gangs. With
   more than one gang, the ☰ menu (and the ‹ › buttons) shows one gang's card at a time and centers the preview on it,
   or All gangs shows every card. When the parts don't fit one bed, Save 3MF saves a file for each bed, with each
   gang's pieces kept together.

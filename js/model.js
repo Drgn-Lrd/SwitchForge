@@ -115,8 +115,35 @@ export const DEFAULT_SETTINGS = {
 };
 /** @typedef {typeof DEFAULT_SETTINGS} Settings */
 
-/** @param {Settings} s @param {GangChoice} g @returns {import('./lock.js').LockOptions} */
-export function lockOptions(s, g) {
+/** Gangs per faceplate: more than this go on more plates (locks and tags for the plates you have). */
+export const PER_PLATE = 4;
+/**
+ * Where each faceplate and gang sits on the wall: plates of up to 4 gangs, the first on top and each next one under
+ * it (5 to 8 gangs: a top and a bottom plate; 9 to 12: a third under those), all on one center line. Each plate
+ * keeps the usual gang spacing.
+ * @param {number} n gangs @param {string} size plate size
+ */
+export function plateLayout(n, size) {
+  const GAP = 25;
+  /** @type {{ start: number, count: number, x: number, y: number, w: number, h: number }[]} */
+  const plates = [];
+  for (let start = 0; start < n; start += PER_PLATE) {
+    const count = Math.min(PER_PLATE, n - start);
+    const P = plateSize(count, /** @type {any} */ (size));
+    plates.push({ start, count, x: 0, y: 0, w: P.w, h: P.h });
+  }
+  const step = plates[0].h + GAP;
+  plates.forEach((p, k) => { p.y = ((plates.length - 1) / 2 - k) * step; });
+  /** @type {{ x: number, y: number, plate: number, inPlate: number }[]} */
+  const gangs = [];
+  plates.forEach((p, k) => gangCenters(p.count).forEach((x) => gangs.push({ x: p.x + x, y: p.y, plate: k, inPlate: p.count })));
+  const x0 = Math.min(...plates.map((p) => p.x - p.w / 2)), x1 = Math.max(...plates.map((p) => p.x + p.w / 2));
+  const y0 = Math.min(...plates.map((p) => p.y - p.h / 2)), y1 = Math.max(...plates.map((p) => p.y + p.h / 2));
+  return { plates, gangs, w: x1 - x0, h: y1 - y0 };
+}
+
+/** @param {Settings} s @param {GangChoice} g @param {number} [inPlate] gangs on this gang's plate @returns {import('./lock.js').LockOptions} */
+export function lockOptions(s, g, inPlate = s.gangs.length) {
   const kind = g.kind === 'decora' ? 'decora' : 'toggle';
   const base = LOCK_DEFAULTS[kind];
   let cover = g.cover;
@@ -134,7 +161,7 @@ export function lockOptions(s, g) {
     coverFrac: L.coverFrac,
     cover,
     hinge: g.hinge === 'left' ? 'left' : 'right',
-    maxHalf: s.gangs.length > 1 ? GANG / 2 - 0.2 : Infinity,
+    maxHalf: inPlate > 1 ? GANG / 2 - 0.2 : Infinity,
     pinBase: L.pinBase,
     pinArm: L.pinArm,
     hingePin: L.hingePin,
@@ -170,7 +197,8 @@ export function labelSpec(g, text) {
  */
 export function buildAll(wasm, s, cache = new Map()) {
   const n = s.gangs.length;
-  const xs = gangCenters(n);
+  const lay = plateLayout(n, s.plateSize);
+  const xs = lay.gangs.map((q) => q.x), ys = lay.gangs.map((q) => q.y);
   const P = plateSize(n, s.plateSize);
   const depth = s.printPlate ? s.plate.depth : STOCK_PLATE_DEPTH;
   /** @type {{ text: string, kind: 'ok'|'warn'|'wip' }[]} */
@@ -182,7 +210,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   const out = [];
   /** @type {(number[] | null)[]} */
   const covered = [];
-  /** @type {{ i: number, box: number[], reach: number[], open: number[], hingeX: number }[]} */
+  /** @type {{ i: number, plate: number, box: number[], reach: number[], open: number[], hingeX: number }[]} */
   /** @type {number[][][]} */
   const dowels = s.gangs.map(() => []);
   const strapBoxes = [];
@@ -196,12 +224,12 @@ export function buildAll(wasm, s, cache = new Map()) {
     covered.push(null);
     if (g.kind === 'keystone' && !s.printPlate) {
       if (g.tags === 'none') return;
-      const res = buildTags(wasm, { ports: g.ports, n, size: s.plateSize, top: labelSpec(g, g.tagTop), bottom: labelSpec(g, g.tagBottom) }, { ...TAG_DEFAULTS, style: g.tags === 'separate' ? 'separate' : 'joined', hold: g.tagHold });
+      const res = buildTags(wasm, { ports: g.ports, n: lay.gangs[i].inPlate, size: s.plateSize, top: labelSpec(g, g.tagTop), bottom: labelSpec(g, g.tagBottom) }, { ...TAG_DEFAULTS, style: g.tags === 'separate' ? 'separate' : 'joined', hold: g.tagHold });
       for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
       if (res.layout.labH >= 3) rooms[i].push(res.layout.labH);
       const label = n > 1 ? ` (gang ${i + 1})` : '';
       for (const p of res.parts) {
-        parts.push({ ...p, offset: [xs[i], 0, depth] });
+        parts.push({ ...p, offset: [xs[i], ys[i], depth] });
         out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
       }
       if (!res.parts.length) info.push({ text: `${tag(i)}Type a label for the top or bottom tag to make one.`, kind: 'wip' });
@@ -211,7 +239,7 @@ export function buildAll(wasm, s, cache = new Map()) {
       return;
     }
     if (g.kind === 'blank' || g.kind === 'keystone' || !g.lock) return;
-    const o = lockOptions(s, g);
+    const o = lockOptions(s, g, lay.gangs[i].inPlate);
     const onLock = !(s.printPlate && g.labelOn === 'plate');
     const res = buildLock(wasm, o, { arm: labelSpec(g, onLock ? g.armText : ''), panel: labelSpec(g, g.panelText) });
     for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
@@ -221,11 +249,11 @@ export function buildAll(wasm, s, cache = new Map()) {
     if (L.latch?.shallow) shallow = true;
     if (onLock && g.armText.trim()) rooms[i].push(L.armArea[3] - L.armArea[1]);
     for (const p of L.panels) if ((g.panelText || g.armText).trim()) rooms[i].push(p.box[3] - p.box[1] - 2.5);
-    strapBoxes.push({ i, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX) });
+    strapBoxes.push({ i, plate: lay.gangs[i].plate, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX) });
     dowels[i] = L.dowels.map(([x, y]) => [xs[i] + x, y]);
     const label = n > 1 ? ` (gang ${i + 1})` : '';
     for (const p of res.parts) {
-      parts.push({ ...p, offset: [xs[i], 0, depth] });
+      parts.push({ ...p, offset: [xs[i], ys[i], depth] });
       out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
     }
     pins++;
@@ -240,18 +268,18 @@ export function buildAll(wasm, s, cache = new Map()) {
   });
   // neighbors: covers that touch, or an arm that opens onto the next cover
   for (const a of strapBoxes) for (const b of strapBoxes) {
-    if (b.i !== a.i + 1) continue;
+    if (b.i !== a.i + 1 || b.plate !== a.plate) continue;
     const over = Math.max(a.reach[2] - b.box[0], a.box[2] - b.reach[0]);
     if (over > 0.01) info.push({ text: `The locks on gangs ${a.i + 1} and ${b.i + 1} run into each other by ${over.toFixed(1)} mm. Try one hinge on the other side.`, kind: 'warn' });
   }
   for (const a of strapBoxes) {
     // the open arm lies across [lo, hi] in X; the nearest neighbor there holds it short of flat
     const lo = Math.min(a.open[0], a.hingeX), hi = Math.max(a.open[0], a.hingeX);
-    const hits = strapBoxes.filter((b) => b.i !== a.i && lo < b.box[2] && hi > b.box[0]).sort((p, q) => Math.abs(p.i - a.i) - Math.abs(q.i - a.i));
+    const hits = strapBoxes.filter((b) => b.i !== a.i && b.plate === a.plate && lo < b.box[2] && hi > b.box[0]).sort((p, q) => Math.abs(p.i - a.i) - Math.abs(q.i - a.i));
     if (hits.length) info.push({ text: `Gang ${a.i + 1}'s ${s.gangs[a.i].kind === 'decora' || s.gangs[a.i].cover === 'full' ? 'lid' : 'arm'} opens onto gang ${hits[0].i + 1}'s lock and rests on it, short of fully open. A hinge on the other side opens it the other way.`, kind: 'wip' });
   }
-  /** @type {import('./viewer.js').ViewPart | null} */
-  let stockPlate = null;
+  /** @type {import('./viewer.js').ViewPart[]} the plates you have, for the preview */
+  const stockPlates = [];
   const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit };
   if (s.printPlate) {
     const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '')
@@ -271,13 +299,19 @@ export function buildAll(wasm, s, cache = new Map()) {
     info.push({ text: `Wall plate: ${n}-gang ${s.plateSize}, ${P.w.toFixed(1)} × ${P.h.toFixed(1)} mm, for the usual plate screws. It prints face down.`, kind: 'ok' });
     if (s.gangs.some((g) => g.kind === 'keystone')) info.push({ text: `Keystone openings are ${(KEYSTONE.w + s.plate.jackFit).toFixed(1)} × ${(KEYSTONE.h + s.plate.jackFit).toFixed(1)} mm, the size keystone jacks are made for, and the plate is ${s.plate.jackPanel.toFixed(1)} mm thick around them for the jack's clips. Keystone and blank gangs use box-mount screws, 3-9/32 in (83.3 mm) apart.`, kind: 'ok' });
   } else {
-    const key = JSON.stringify([s.gangs.map((g) => g.kind + (g.kind === 'keystone' ? g.ports : '')), s.plateSize]);
-    if (!cache.has(key)) {
-      cache.clear();
-      const res = buildPlate(wasm, s.gangs.map((g) => ({ kind: g.kind, label: null, labelPos: /** @type {'below'} */ ('below'), covered: null, ports: g.ports })), { ...PLATE_DEFAULTS, size: s.plateSize, depth: STOCK_PLATE_DEPTH, face: 2.4 });
-      cache.set(key, { ...res.part, offset: [0, 0, 0] });
+    const keys = new Set();
+    for (const pl of lay.plates) {
+      const gs = s.gangs.slice(pl.start, pl.start + pl.count);
+      const key = JSON.stringify([gs.map((g) => g.kind + (g.kind === 'keystone' ? g.ports : '')), s.plateSize]);
+      keys.add(key);
+      if (!cache.has(key)) {
+        const res = buildPlate(wasm, gs.map((g) => ({ kind: g.kind, label: null, labelPos: /** @type {'below'} */ ('below'), covered: null, ports: g.ports })), { ...PLATE_DEFAULTS, size: s.plateSize, depth: STOCK_PLATE_DEPTH, face: 2.4 });
+        cache.set(key, res.part);
+      }
+      stockPlates.push({ ...cache.get(key), offset: [pl.x, pl.y, 0] });
     }
-    stockPlate = cache.get(key);
+    for (const k of [...cache.keys()]) if (!keys.has(k)) cache.delete(k);
+    if (lay.plates.length > 1) info.push({ text: `${n} gangs: shown as ${lay.plates.length} faceplates of up to ${PER_PLATE} gangs, one under another. Locks are only checked against their neighbors on the same plate.`, kind: 'ok' });
   }
   if (latchKinds.has('hook')) info.push({ text: `Snap hook: a springy finger under the tab hooks under a nub at the foot of the frame's ramp. Pull the tab out a little to open.${shallow ? ' On a low arm the finger is short, so its hook is made shallower to let it bend.' : ''}`, kind: 'ok' });
   if (latchKinds.has('slim')) info.push({ text: 'Slim snap: small pegs on both sides of the tab snap into dips in two springy posts on the frame. Lift the tab to open.', kind: 'ok' });
@@ -291,10 +325,11 @@ export function buildAll(wasm, s, cache = new Map()) {
     labelRooms: rooms.map((r) => (r.length ? Math.max(...r) : null)),
     labelRoom: rooms.flat().length ? Math.max(...rooms.flat()) : null,
     parts,
-    stockPlate,
-    switches: s.gangs.map((g, i) => ({ x: xs[i], kind: g.kind, ports: g.ports })),
-    plateW: P.w,
-    plateH: P.h,
+    stockPlates,
+    switches: s.gangs.map((g, i) => ({ x: xs[i], y: ys[i], kind: g.kind, ports: g.ports })),
+    plates: lay.plates,
+    plateW: s.printPlate ? P.w : lay.w,
+    plateH: s.printPlate ? P.h : lay.h,
     depth,
     info,
     out,
