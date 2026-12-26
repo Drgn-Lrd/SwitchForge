@@ -29,7 +29,25 @@ import { buildTags, TAG_DEFAULTS } from './tags.js';
  * @property {'lock'|'plate'} labelOn with a lock and a printed plate: the label goes on the lock's arm or lid, or on the plate
  * @property {'below'|'above'} platePos
  * @property {LockSet} lockSet this switch's lock sizes and latch
+ * @property {LabelSet} labelSet how this gang's labels look
+ * @property {string[]} unsync settings this gang sets on its own (not kept the same as the other gangs), like 'lock.armW'
  */
+/**
+ * @typedef {object} LabelSet
+ * @property {string} font id from FONTS
+ * @property {'inlay'|'cut'} labelMode
+ * @property {number} letter letter height, mm
+ * @property {boolean} letterMax as tall as each label's space allows
+ * @property {'left'|'center'|'right'} alignH
+ * @property {'top'|'middle'|'bottom'} alignV
+ * @property {number} depth label depth, mm
+ * @property {number} iconWeight
+ * @property {number} thicken mm
+ */
+/** @returns {LabelSet} */
+export function defaultLabelSet() {
+  return { font: 'atkinson', labelMode: 'inlay', letter: 7, letterMax: false, alignH: 'center', alignV: 'middle', depth: 0.6, iconWeight: 2.4, thicken: 0.06 };
+}
 /**
  * @typedef {object} LockSet
  * @property {number} armHeight underside of the arm (toggle) or lid (Decora) above the plate, mm
@@ -66,6 +84,8 @@ export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} 
     plateText: '', labelOn: 'lock', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
     tags: 'joined', tagHold: 'ring', tagTop: 'Internet {house-wifi}', tagBottom: '', portLabelStyle: 'beside',
     lockSet: defaultLockSet(kind),
+    labelSet: defaultLabelSet(),
+    unsync: [],
   };
 }
 
@@ -81,6 +101,8 @@ export function upgradeGang(g) {
   if (out.tagHold !== 'screw') out.tagHold = 'ring';
   if (out.portLabelStyle !== 'aboveBelow') out.portLabelStyle = 'beside';
   out.lockSet = { ...defaultLockSet(out.kind), ...(g?.lockSet ?? {}) };
+  out.labelSet = { ...defaultLabelSet(), ...(g?.labelSet ?? {}) };
+  if (!Array.isArray(out.unsync)) out.unsync = [];
   while (out.portTexts.length < 6) out.portTexts.push('');
   return out;
 }
@@ -89,15 +111,6 @@ export const DEFAULT_SETTINGS = {
   gangs: [newGang('toggle')],
   plateSize: /** @type {'standard'|'midway'|'jumbo'} */ ('standard'),
   printPlate: false,
-  font: 'atkinson',
-  labelMode: /** @type {'inlay'|'cut'} */ ('inlay'),
-  letter: 7,
-  letterMax: false,
-  alignH: /** @type {'left'|'center'|'right'} */ ('center'),
-  alignV: /** @type {'top'|'middle'|'bottom'} */ ('middle'),
-  depth: 0.6,
-  iconWeight: 2.4,
-  thicken: 0.06,
   plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
 };
 /** @typedef {typeof DEFAULT_SETTINGS} Settings */
@@ -134,19 +147,20 @@ export function lockOptions(s, g) {
   return o;
 }
 
-/** @param {Settings} s @param {string} text @returns {import('./lock.js').LabelSpec | null} */
-export function labelSpec(s, text) {
+/** @param {GangChoice} g @param {string} text @returns {import('./lock.js').LabelSpec | null} */
+export function labelSpec(g, text) {
   const t = (text ?? '').trim();
   if (!t) return null;
+  const ls = g.labelSet ?? defaultLabelSet();
   const lines = t.split('\n').filter((l) => l.trim()).length || 1;
   return {
     text: t,
-    style: { font: s.font, iconWeight: s.iconWeight, thicken: s.thicken, align: s.alignH },
-    depth: s.depth,
-    mode: s.labelMode,
+    style: { font: ls.font, iconWeight: ls.iconWeight, thicken: ls.thicken, align: ls.alignH },
+    depth: ls.depth,
+    mode: ls.labelMode,
     // Max: as tall as the space allows; otherwise the letter height, cut down where the space is smaller
-    maxH: s.letterMax ? 1000 : s.letter * (1 + (lines - 1) * 1.22),
-    align: { h: s.alignH, v: s.alignV },
+    maxH: ls.letterMax ? 1000 : ls.letter * (1 + (lines - 1) * 1.22),
+    align: { h: ls.alignH, v: ls.alignV },
   };
 }
 
@@ -172,8 +186,8 @@ export function buildAll(wasm, s, cache = new Map()) {
   /** @type {number[][][]} */
   const dowels = s.gangs.map(() => []);
   const strapBoxes = [];
-  /** @type {number[]} heights the labels in use have room for, for the letter height slider */
-  const room = [];
+  /** @type {number[][]} heights each gang's labels have room for, for its letter height slider */
+  const rooms = s.gangs.map(() => /** @type {number[]} */ ([]));
   /** @type {Set<string>} */
   const latchKinds = new Set();
   let shallow = false;
@@ -182,9 +196,9 @@ export function buildAll(wasm, s, cache = new Map()) {
     covered.push(null);
     if (g.kind === 'keystone' && !s.printPlate) {
       if (g.tags === 'none') return;
-      const res = buildTags(wasm, { ports: g.ports, n, size: s.plateSize, top: labelSpec(s, g.tagTop), bottom: labelSpec(s, g.tagBottom) }, { ...TAG_DEFAULTS, style: g.tags === 'separate' ? 'separate' : 'joined', hold: g.tagHold });
+      const res = buildTags(wasm, { ports: g.ports, n, size: s.plateSize, top: labelSpec(g, g.tagTop), bottom: labelSpec(g, g.tagBottom) }, { ...TAG_DEFAULTS, style: g.tags === 'separate' ? 'separate' : 'joined', hold: g.tagHold });
       for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
-      if (res.layout.labH >= 3) room.push(res.layout.labH);
+      if (res.layout.labH >= 3) rooms[i].push(res.layout.labH);
       const label = n > 1 ? ` (gang ${i + 1})` : '';
       for (const p of res.parts) {
         parts.push({ ...p, offset: [xs[i], 0, depth] });
@@ -199,14 +213,14 @@ export function buildAll(wasm, s, cache = new Map()) {
     if (g.kind === 'blank' || g.kind === 'keystone' || !g.lock) return;
     const o = lockOptions(s, g);
     const onLock = !(s.printPlate && g.labelOn === 'plate');
-    const res = buildLock(wasm, o, { arm: labelSpec(s, onLock ? g.armText : ''), panel: labelSpec(s, g.panelText) });
+    const res = buildLock(wasm, o, { arm: labelSpec(g, onLock ? g.armText : ''), panel: labelSpec(g, g.panelText) });
     for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
     const L = res.layout;
     covered[i] = [L.strap[1], L.strap[3]];
     if (L.latch) latchKinds.add(L.latch.kind);
     if (L.latch?.shallow) shallow = true;
-    if (onLock && g.armText.trim()) room.push(L.armArea[3] - L.armArea[1]);
-    for (const p of L.panels) if ((g.panelText || g.armText).trim()) room.push(p.box[3] - p.box[1] - 2.5);
+    if (onLock && g.armText.trim()) rooms[i].push(L.armArea[3] - L.armArea[1]);
+    for (const p of L.panels) if ((g.panelText || g.armText).trim()) rooms[i].push(p.box[3] - p.box[1] - 2.5);
     strapBoxes.push({ i, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX) });
     dowels[i] = L.dowels.map(([x, y]) => [xs[i] + x, y]);
     const label = n > 1 ? ` (gang ${i + 1})` : '';
@@ -242,13 +256,13 @@ export function buildAll(wasm, s, cache = new Map()) {
   if (s.printPlate) {
     const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '')
       : g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? '' : g.plateText);
-    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, plateText(g)), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: g.lockSet?.pinBase ?? 1.95, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [],
-      aboveBelow: g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? [labelSpec(s, g.tagTop), labelSpec(s, g.tagBottom)] : undefined }));
+    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(g, plateText(g)), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: g.lockSet?.pinBase ?? 1.95, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(g, t)) : [],
+      aboveBelow: g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? [labelSpec(g, g.tagTop), labelSpec(g, g.tagBottom)] : undefined }));
     gangs.forEach((g, i) => {
       const used = g.label?.text.trim() || g.aboveBelow?.some((a) => a?.text.trim());
       if (!used) return;
       const b = gangLabelBox(g, xs[i], n, plateOpts);
-      if (b) room.push(b[3] - b[1]);
+      if (b) rooms[i].push(b[3] - b[1]);
     });
     const res = buildPlate(wasm, gangs, plateOpts);
     for (const note of res.notes) info.push({ text: note, kind: 'warn' });
@@ -274,7 +288,8 @@ export function buildAll(wasm, s, cache = new Map()) {
   if (anyLabel) info.push({ text: 'Each label is its own part named Label, set to filament 2. If your slicer doesn’t pick that up, set the Label part’s filament by hand.', kind: 'ok' });
   if (!out.length) info.push({ text: 'Nothing to print yet: add a lock to a switch, or print a wall plate.', kind: 'wip' });
   return {
-    labelRoom: room.length ? Math.max(...room) : null,
+    labelRooms: rooms.map((r) => (r.length ? Math.max(...r) : null)),
+    labelRoom: rooms.flat().length ? Math.max(...rooms.flat()) : null,
     parts,
     stockPlate,
     switches: s.gangs.map((g, i) => ({ x: xs[i], kind: g.kind, ports: g.ports })),

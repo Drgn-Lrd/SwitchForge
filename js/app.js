@@ -6,7 +6,7 @@ import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
 import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
 import { FONTS, loadFonts } from './label.js';
 import { ICON_GROUPS, getIcon, isBuiltIn, loadAllIcons, allLoaded, searchIcons, iconTokens } from './icons.js';
-import { DEFAULT_SETTINGS, newGang, defaultLockSet, buildAll, BED, LABEL_PICKS } from './model.js';
+import { DEFAULT_SETTINGS, newGang, defaultLockSet, defaultLabelSet, buildAll, BED, LABEL_PICKS } from './model.js';
 import { layoutOnBed, write3mf } from './export3mf.js';
 import { Viewer } from './viewer.js';
 
@@ -39,10 +39,6 @@ try {
 // ---------- sliders bound to settings
 /** @type {[string, string, string, (v: number) => string][]} id, settings path, output id, format */
 const SLIDERS = [
-  ['letter', 'letter', 'o-letter', (v) => `${v} mm`],
-  ['depth', 'depth', 'o-depth', (v) => `${v.toFixed(1)} mm`],
-  ['iconw', 'iconWeight', 'o-iconw', (v) => v.toFixed(1)],
-  ['thicken', 'thicken', 'o-thicken', (v) => (v ? `${v.toFixed(2)} mm` : 'off')],
   ['p-depth', 'plate.depth', 'o-p-depth', (v) => `${v} mm`],
   ['p-face', 'plate.face', 'o-p-face', (v) => `${v.toFixed(1)} mm`],
   ['p-jack', 'plate.jackPanel', 'o-p-jack', (v) => `${v.toFixed(1)} mm`],
@@ -90,55 +86,6 @@ for (const [id, path, outId, fmt] of SLIDERS) {
     schedule();
   });
 }
-// letter height: Max, and moving the slider leaves Max
-{
-  const el = /** @type {HTMLInputElement} */ ($('letter'));
-  const maxBtn = /** @type {HTMLButtonElement} */ ($('letter-max'));
-  const reset = /** @type {HTMLButtonElement} */ ($('o-letter').nextElementSibling);
-  const sync = () => {
-    maxBtn.setAttribute('aria-pressed', String(S.letterMax));
-    reset.hidden = S.letter === DEFAULT_SETTINGS.letter && !S.letterMax;
-    if (S.letterMax) $('o-letter').textContent = 'Max';
-  };
-  syncers.push(sync);
-  el.addEventListener('input', () => { S.letterMax = false; sync(); });
-  reset.addEventListener('click', () => { S.letterMax = false; sync(); });
-  maxBtn.onclick = () => { S.letterMax = !S.letterMax; if (!S.letterMax) $('o-letter').textContent = `${S.letter} mm`; sync(); schedule(); };
-  sync();
-}
-// alignment: a 3 by 3 grid, like a spreadsheet's
-{
-  const grid = $('align');
-  const H = /** @type {const} */ (['left', 'center', 'right']), V = /** @type {const} */ (['top', 'middle', 'bottom']);
-  /** @type {HTMLButtonElement[]} */
-  const cells = [];
-  for (const v of V) for (const h of H) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `acell a-${h} a-${v}`;
-    b.title = `${v === 'middle' ? 'Middle' : v[0].toUpperCase() + v.slice(1)} ${h}`;
-    b.setAttribute('aria-label', b.title);
-    b.append(document.createElement('i'));
-    b.onclick = () => { S.alignH = h; S.alignV = v; sync(); schedule(); };
-    b.dataset.h = h; b.dataset.v = v;
-    cells.push(b);
-    grid.append(b);
-  }
-  const reset = document.createElement('button');
-  reset.type = 'button';
-  reset.className = 'freset';
-  reset.textContent = '↺';
-  reset.title = 'Back to the default';
-  reset.setAttribute('aria-label', 'Alignment: back to the default');
-  reset.onclick = () => { S.alignH = DEFAULT_SETTINGS.alignH; S.alignV = DEFAULT_SETTINGS.alignV; sync(); schedule(); };
-  grid.after(reset);
-  const sync = () => {
-    for (const b of cells) b.setAttribute('aria-pressed', String(b.dataset.h === S.alignH && b.dataset.v === S.alignV));
-    reset.hidden = S.alignH === DEFAULT_SETTINGS.alignH && S.alignV === DEFAULT_SETTINGS.alignV;
-  };
-  syncers.push(sync);
-  sync();
-}
 /** A page drop-down or checkbox bound to a setting, with its ↺ button. @param {string} id @param {string} path @param {() => void} [after] */
 function bindStatic(id, path, after) {
   const el = /** @type {HTMLInputElement | HTMLSelectElement} */ ($(id));
@@ -159,10 +106,6 @@ function bindStatic(id, path, after) {
     schedule();
   };
 }
-const fontSel = /** @type {HTMLSelectElement} */ ($('font'));
-for (const f of FONTS) fontSel.add(new Option(f.name, f.id));
-bindStatic('font', 'font');
-bindStatic('label-mode', 'labelMode');
 bindStatic('plate-size', 'plateSize');
 bindStatic('print-plate', 'printPlate', () => renderGangs());
 const gangSel = /** @type {HTMLSelectElement} */ ($('gangs'));
@@ -172,9 +115,8 @@ gangSel.onchange = () => {
   const n = Number(gangSel.value);
   while (S.gangs.length < n) {
     const g = newGang('toggle');
-    const same = S.gangs.find((h) => h.kind === 'toggle');
-    if (same) { g.lockSet = { ...same.lockSet }; g.hinge = same.hinge; g.cover = same.cover; }
     S.gangs.push(g);
+    adoptShared(g);
   }
   S.gangs.length = n;
   renderGangs();
@@ -186,7 +128,7 @@ gangSel.onchange = () => {
 const past = [];
 /** @type {string[]} */
 const future = [];
-const snap = () => JSON.stringify({ S, unlinked: [...unlinked] });
+const snap = () => JSON.stringify(S);
 let current = '';
 let histTimer = 0;
 const undoBtn = /** @type {HTMLButtonElement} */ ($('btn-undo'));
@@ -209,9 +151,7 @@ function record() {
 function restore(state) {
   const o = JSON.parse(state);
   for (const k of Object.keys(S)) delete /** @type {any} */ (S)[k];
-  Object.assign(S, o.S);
-  unlinked.clear();
-  for (const k of o.unlinked) unlinked.add(k);
+  Object.assign(S, o);
   current = state;
   syncStatic();
   renderGangs();
@@ -293,6 +233,122 @@ function selectField(label, opts, value, set) {
   wrap.append(sel);
   return wrap;
 }
+// ---------- gang settings: each gang has its own, kept the same across gangs unless unticked
+const LOCK_KINDS = ['toggle', 'decora'];
+/** @typedef {import('./model.js').GangChoice} Gang */
+/**
+ * @typedef {object} FieldSpec
+ * @property {'lock'|'gang'|'label'} where lock: g.lockSet; label: g.labelSet; gang: the gang itself
+ * @property {string} key
+ * @property {'kind'|'all'} scope kind: kept the same among gangs of the same kind; all: among every gang it applies to
+ * @property {boolean} lock only gangs with a lock cover have it
+ */
+/** @returns {FieldSpec} */
+const F = (/** @type {'lock'|'gang'|'label'} */ where, /** @type {string} */ key, /** @type {'kind'|'all'} */ scope, lock = where === 'lock') => ({ where, key, scope, lock });
+const FIELDS = {
+  font: F('label', 'font', 'all'), labelMode: F('label', 'labelMode', 'all'), letter: F('label', 'letterSize', 'all'), align: F('label', 'align', 'all'),
+  depth: F('label', 'depth', 'all'), iconWeight: F('label', 'iconWeight', 'all'), thicken: F('label', 'thicken', 'all'),
+  hinge: F('gang', 'hinge', 'all', true), labelOn: F('gang', 'labelOn', 'all', true), platePos: F('gang', 'platePos', 'all'),
+  cover: F('gang', 'cover', 'kind', true), panel: F('gang', 'panel', 'kind', true),
+  reach: F('lock', 'reach', 'all'), latchStyle: F('lock', 'latchStyle', 'all'), latch: F('lock', 'latch', 'all'),
+  hingePin: F('lock', 'hingePin', 'all'), pinBase: F('lock', 'pinBase', 'all'), pinArm: F('lock', 'pinArm', 'all'), strapT: F('lock', 'strapT', 'all'),
+  armHeight: F('lock', 'armHeight', 'kind'), fullHeight: F('lock', 'fullHeight', 'kind'), armW: F('lock', 'armW', 'kind'),
+  windowW: F('lock', 'windowW', 'kind'), windowH: F('lock', 'windowH', 'kind'), coverFrac: F('lock', 'coverFrac', 'kind'),
+  ports: F('gang', 'ports', 'kind'), tags: F('gang', 'tags', 'kind'), tagHold: F('gang', 'tagHold', 'kind'),
+  portLabelStyle: F('gang', 'portLabelStyle', 'kind'), portSide: F('gang', 'portSide', 'kind'),
+};
+const lockish = (/** @type {Gang} */ h) => LOCK_KINDS.includes(h.kind) && h.lock;
+/** Does this setting apply to gang h (for a kind-wide setting, to gangs of kind K)? */
+const applies = (/** @type {Gang} */ h, /** @type {FieldSpec} */ f, /** @type {string} */ K) => (!f.lock || lockish(h)) && (f.scope !== 'kind' || h.kind === K);
+const syncKey = (/** @type {FieldSpec} */ f) => `${f.where}.${f.key}`;
+const synced = (/** @type {Gang} */ h, /** @type {FieldSpec} */ f) => !h.unsync.includes(syncKey(f));
+/** @param {Gang} g @param {FieldSpec} f */
+function fieldGet(g, f) {
+  if (f.where === 'label') {
+    const L = /** @type {any} */ (g.labelSet);
+    if (f.key === 'letterSize') return L.letterMax ? 'max' : L.letter;
+    if (f.key === 'align') return `${L.alignV} ${L.alignH}`;
+    return L[f.key];
+  }
+  return f.where === 'lock' ? /** @type {any} */ (g.lockSet)[f.key] : /** @type {any} */ (g)[f.key];
+}
+/** @param {Gang} g @param {FieldSpec} f @param {any} v */
+function fieldSet(g, f, v) {
+  if (f.where === 'label') {
+    const L = /** @type {any} */ (g.labelSet);
+    if (f.key === 'letterSize') { if (v === 'max') L.letterMax = true; else { L.letterMax = false; L.letter = v; } }
+    else if (f.key === 'align') { const [vv, hh] = String(v).split(' '); L.alignV = vv; L.alignH = hh; }
+    else L[f.key] = v;
+  } else if (f.where === 'lock') /** @type {any} */ (g.lockSet)[f.key] = v;
+  else /** @type {any} */ (g)[f.key] = v;
+}
+/** @param {string} K kind @param {FieldSpec} f */
+function fieldDefault(K, f) {
+  if (f.where === 'label') {
+    const d = defaultLabelSet();
+    if (f.key === 'letterSize') return d.letter;
+    if (f.key === 'align') return `${d.alignV} ${d.alignH}`;
+    return /** @type {any} */ (d)[f.key];
+  }
+  return f.where === 'lock' ? /** @type {any} */ (defaultLockSet(/** @type {any} */ (K)))[f.key] : /** @type {any} */ (newGang(/** @type {any} */ (K)))[f.key];
+}
+/** The gangs kept the same for this setting, for a gang of kind K. */
+const group = (/** @type {FieldSpec} */ f, /** @type {string} */ K) => S.gangs.filter((h) => applies(h, f, K) && synced(h, f));
+/** Set a gang's setting, and on the gangs it's kept the same as. */
+function applyField(/** @type {Gang} */ g, /** @type {FieldSpec} */ f, /** @type {any} */ v) {
+  fieldSet(g, f, v);
+  if (synced(g, f)) for (const h of group(f, g.kind)) fieldSet(h, f, v);
+}
+/** A gang that's new, or changed kind, takes on the settings the other gangs keep the same. @param {Gang} g */
+function adoptShared(g) {
+  for (const f of Object.values(FIELDS)) {
+    if (!synced(g, f) || !applies(g, f, g.kind)) continue;
+    const src = group(f, g.kind).find((h) => h !== g);
+    if (src) fieldSet(g, f, fieldGet(src, f));
+  }
+}
+
+/**
+ * Where a control reads and writes: one gang, or every gang kept the same (the shared settings).
+ * @typedef {object} Binding
+ * @property {() => any} get
+ * @property {() => any} def
+ * @property {(v: any) => void} set
+ * @property {{ checked: boolean, toggle: (on: boolean) => void, title: string } | null} link
+ * @property {() => number | null} room for the letter height: the tallest the labels have room for
+ */
+/** @param {Gang} g @param {FieldSpec} f @returns {Binding} */
+function gangBind(g, f) {
+  const gi = S.gangs.indexOf(g);
+  const others = S.gangs.some((h) => h !== g && applies(h, f, g.kind));
+  return {
+    get: () => fieldGet(g, f),
+    def: () => fieldDefault(g.kind, f),
+    set: (v) => applyField(g, f, v),
+    link: others ? {
+      checked: synced(g, f),
+      title: f.scope === 'kind' ? `Keep this the same as the other ${g.kind === 'decora' ? 'Decora' : g.kind} gangs, through Shared settings` : 'Keep this the same as the other gangs, through Shared settings',
+      toggle: (on) => {
+        g.unsync = g.unsync.filter((k) => k !== syncKey(f));
+        if (on) { const src = group(f, g.kind).find((h) => h !== g); if (src) fieldSet(g, f, fieldGet(src, f)); }
+        else g.unsync.push(syncKey(f));
+      },
+    } : null,
+    room: () => last?.labelRooms?.[gi] ?? null,
+  };
+}
+/** @param {FieldSpec} f @param {string} K @returns {Binding} */
+function sharedBind(f, K) {
+  const targets = () => group(f, K);
+  return {
+    get: () => { const t = targets(); return t.length ? fieldGet(t[0], f) : fieldDefault(K, f); },
+    def: () => fieldDefault(K, f),
+    set: (v) => { for (const h of targets()) fieldSet(h, f, v); },
+    link: null,
+    room: () => { const r = targets().map((h) => last?.labelRooms?.[S.gangs.indexOf(h)]).filter((x) => x != null); return r.length ? Math.min(.../** @type {number[]} */ (r)) : null; },
+  };
+}
+
 /** @param {string} text */
 function note(text) {
   const p = document.createElement('p');
@@ -300,163 +356,206 @@ function note(text) {
   p.textContent = text;
   return p;
 }
-
-// ---------- gang settings that can be reset, and kept the same across gangs
-/** Settings (by key) that are allowed to differ between gangs; everything else is kept the same. */
-const unlinked = new Set();
-const LOCK_KINDS = ['toggle', 'decora'];
-/**
- * @typedef {object} FieldSpec
- * @property {'lock'|'gang'} where lock: in g.lockSet; gang: on the gang itself
- * @property {string} key
- * @property {boolean} sameKind keep it the same only among gangs of the same kind
- */
-/** @param {import('./model.js').GangChoice} g @param {FieldSpec} f */
-const fieldGet = (g, f) => (f.where === 'lock' ? /** @type {any} */ (g.lockSet)[f.key] : /** @type {any} */ (g)[f.key]);
-/** @param {import('./model.js').GangChoice} g @param {FieldSpec} f @param {any} v */
-const fieldSet = (g, f, v) => { if (f.where === 'lock') /** @type {any} */ (g.lockSet)[f.key] = v; else /** @type {any} */ (g)[f.key] = v; };
-/** @param {import('./model.js').GangChoice} g @param {FieldSpec} f */
-const fieldDefault = (g, f) => (f.where === 'lock' ? /** @type {any} */ (defaultLockSet(g.kind))[f.key] : /** @type {any} */ (newGang(g.kind))[f.key]);
-/** The other gangs that share this setting with g. @param {import('./model.js').GangChoice} g @param {FieldSpec} f */
-function peers(g, f) {
-  const lockish = (/** @type {import('./model.js').GangChoice} */ h) => LOCK_KINDS.includes(h.kind) && h.lock;
-  return S.gangs.filter((h) => h !== g && (f.sameKind || !lockish(g) ? h.kind === g.kind && (!lockish(g) || lockish(h)) : lockish(h)));
-}
-const linkKey = (/** @type {FieldSpec} */ f, /** @type {string} */ kind) => `${f.where}.${f.key}${f.sameKind ? '.' + kind : ''}`;
-/** Set a gang setting, and the same on its peers while the setting is kept the same. */
-function applyField(/** @type {import('./model.js').GangChoice} */ g, /** @type {FieldSpec} */ f, /** @type {any} */ v) {
-  fieldSet(g, f, v);
-  if (!unlinked.has(linkKey(f, g.kind))) for (const h of peers(g, f)) fieldSet(h, f, v);
-}
-/**
- * The top line of a setting: its name, its value, a button back to the default, and (with other gangs that have
- * it) a box to keep it the same on all of them.
- * @param {import('./model.js').GangChoice} g @param {FieldSpec} f @param {string} label @param {() => void} redraw
- */
-function fieldHead(g, f, label, redraw) {
+/** @type {(() => void)[]} keep the letter height sliders in step with the room the labels have, after each build */
+let letterUpdaters = [];
+/** A setting's name line: name, value, back to default, and the box that keeps it the same as the other gangs. */
+function fieldHead(/** @type {Binding} */ b, /** @type {string} */ label) {
   const head = document.createElement('span');
   head.className = 'fhead';
   const name = document.createElement('span');
   name.textContent = label;
-  head.append(name);
   const out = document.createElement('output');
-  head.append(out);
   const reset = document.createElement('button');
   reset.type = 'button';
   reset.className = 'freset';
   reset.textContent = '↺';
   reset.title = 'Back to the default';
   reset.setAttribute('aria-label', `${label}: back to the default`);
-  reset.hidden = fieldGet(g, f) === fieldDefault(g, f);
-  reset.onclick = (ev) => { ev.preventDefault(); applyField(g, f, fieldDefault(g, f)); redraw(); schedule(); };
-  head.append(reset);
-  if (peers(g, f).length) {
+  reset.hidden = b.get() === b.def();
+  reset.onclick = (ev) => { ev.preventDefault(); b.set(b.def()); renderGangs(); schedule(); };
+  head.append(name, out, reset);
+  if (b.link) {
     const lk = document.createElement('label');
     lk.className = 'flink';
     const cb = document.createElement('input');
     cb.type = 'checkbox';
-    cb.checked = !unlinked.has(linkKey(f, g.kind));
-    cb.onchange = () => {
-      if (cb.checked) { unlinked.delete(linkKey(f, g.kind)); applyField(g, f, fieldGet(g, f)); } else unlinked.add(linkKey(f, g.kind));
-      renderGangs();
-      schedule();
-    };
-    lk.title = f.sameKind ? `Keep this the same on every ${g.kind === 'decora' ? 'Decora' : g.kind} gang` : 'Keep this the same on every gang';
+    cb.checked = b.link.checked;
+    cb.onchange = () => { b.link?.toggle(cb.checked); renderGangs(); schedule(); };
+    lk.title = b.link.title;
     lk.append(cb, ' Same on all');
     head.append(lk);
   }
   return { head, out, reset };
 }
-/** A choice that can be reset and kept the same across gangs. */
-function gangSelect(/** @type {import('./model.js').GangChoice} */ g, /** @type {FieldSpec} */ f, /** @type {string} */ label, /** @type {[string, string][]} */ opts) {
+/** @param {Binding} b @param {string} label @param {[string, string][]} opts */
+function bSelect(b, label, opts) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
-  const { head, out } = fieldHead(g, f, label, renderGangs);
+  const { head, out } = fieldHead(b, label);
   out.remove();
   const sel = document.createElement('select');
   sel.className = 'mk-input';
   sel.setAttribute('aria-label', label);
   for (const [v, t] of opts) sel.add(new Option(t, v));
-  sel.value = String(fieldGet(g, f));
-  sel.onchange = () => { const raw = sel.value; applyField(g, f, typeof fieldDefault(g, f) === 'number' ? Number(raw) : raw); renderGangs(); schedule(); };
+  sel.value = String(b.get());
+  sel.onchange = () => { b.set(typeof b.def() === 'number' ? Number(sel.value) : sel.value); renderGangs(); schedule(); };
   wrap.append(head, sel);
   return wrap;
 }
-/** A slider that can be reset and kept the same across gangs; it updates as it moves without redrawing the card. */
-function gangSlider(/** @type {import('./model.js').GangChoice} */ g, /** @type {FieldSpec} */ f, /** @type {string} */ label, /** @type {number} */ min, /** @type {number} */ max, /** @type {number} */ step, /** @type {(v: number) => string} */ fmt) {
+/** A slider that updates as it moves, without redrawing the cards until it's let go. */
+function bSlider(/** @type {Binding} */ b, /** @type {string} */ label, /** @type {number} */ min, /** @type {number} */ max, /** @type {number} */ step, /** @type {(v: number) => string} */ fmt) {
   const wrap = document.createElement('div');
   wrap.className = 'field';
-  const { head, out, reset } = fieldHead(g, f, label, renderGangs);
-  out.textContent = fmt(fieldGet(g, f));
+  const { head, out, reset } = fieldHead(b, label);
+  out.textContent = fmt(b.get());
   const el = document.createElement('input');
   el.type = 'range';
   el.setAttribute('aria-label', label);
-  el.min = String(min); el.max = String(max); el.step = String(step); el.value = String(fieldGet(g, f));
-  el.addEventListener('input', () => {
-    const v = Number(el.value);
-    out.textContent = fmt(v);
-    applyField(g, f, v);
-    reset.hidden = v === fieldDefault(g, f);
-    schedule();
-  });
+  el.min = String(min); el.max = String(max); el.step = String(step); el.value = String(b.get());
+  el.addEventListener('input', () => { const v = Number(el.value); out.textContent = fmt(v); b.set(v); reset.hidden = v === b.def(); schedule(); });
   el.addEventListener('change', () => { if (S.gangs.length > 1) renderGangs(); });
   wrap.append(head, el);
   return wrap;
 }
-const L_ = (/** @type {string} */ key, sameKind = true) => /** @type {FieldSpec} */ ({ where: 'lock', key, sameKind });
-const G_ = (/** @type {string} */ key, sameKind = true) => /** @type {FieldSpec} */ ({ where: 'gang', key, sameKind });
+/** Letter height, with Max, topped out at the room the labels have. @param {Binding} b */
+function bLetter(b) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const { head, out, reset } = fieldHead(b, 'Letter height');
+  const maxBtn = document.createElement('button');
+  maxBtn.type = 'button';
+  maxBtn.className = 'mk-btn tiny';
+  maxBtn.textContent = 'Max';
+  maxBtn.title = 'As tall as the label’s space allows, and it stays that way when sizes change';
+  reset.after(maxBtn);
+  const el = document.createElement('input');
+  el.type = 'range';
+  el.setAttribute('aria-label', 'Letter height');
+  el.min = '3'; el.step = '0.5';
+  const show = () => {
+    const v = b.get();
+    const room = b.room();
+    const top = Math.max(3, Math.floor((room ?? 30) * 2) / 2);
+    el.max = String(top);
+    el.value = String(v === 'max' ? top : Math.min(v, top));
+    out.textContent = v === 'max' ? (room ? `Max (${top} mm)` : 'Max') : `${Math.min(v, top)} mm`;
+    maxBtn.setAttribute('aria-pressed', String(v === 'max'));
+    reset.hidden = v === b.def();
+  };
+  show();
+  letterUpdaters.push(() => { if (el.isConnected) show(); });
+  el.addEventListener('input', () => { b.set(Number(el.value)); show(); schedule(); });
+  el.addEventListener('change', () => { if (S.gangs.length > 1) renderGangs(); });
+  maxBtn.onclick = (ev) => {
+    ev.preventDefault();
+    const room = b.room();
+    b.set(b.get() === 'max' ? (room ? Math.max(3, Math.floor(room * 2) / 2) : fieldDefault('toggle', FIELDS.letter)) : 'max');
+    renderGangs();
+    schedule();
+  };
+  wrap.append(head, el);
+  return wrap;
+}
+/** Alignment: a 3 by 3 grid, like a spreadsheet's. @param {Binding} b */
+function bAlign(b) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const { head, out } = fieldHead(b, 'Alignment');
+  out.remove();
+  const grid = document.createElement('div');
+  grid.className = 'align-grid';
+  grid.setAttribute('role', 'group');
+  grid.setAttribute('aria-label', 'Where labels sit in their space');
+  for (const v of ['top', 'middle', 'bottom']) for (const h of ['left', 'center', 'right']) {
+    const c = document.createElement('button');
+    c.type = 'button';
+    c.className = `acell a-${h} a-${v}`;
+    c.title = `${v[0].toUpperCase() + v.slice(1)} ${h}`;
+    c.setAttribute('aria-label', c.title);
+    c.setAttribute('aria-pressed', String(b.get() === `${v} ${h}`));
+    c.append(document.createElement('i'));
+    c.onclick = (ev) => { ev.preventDefault(); b.set(`${v} ${h}`); renderGangs(); schedule(); };
+    grid.append(c);
+  }
+  wrap.append(head, grid);
+  return wrap;
+}
 
-/** Which gangs have their lock settings unfolded, so they stay open when the card redraws. */
-const openSizes = new Set();
-/** A gang's lock sizes, latch, hinge and strap, folded away. @param {import('./model.js').GangChoice} g */
-function lockSizes(g) {
-  const L = g.lockSet;
-  const mm = (/** @type {number} */ v) => `${v} mm`;
-  const mm2 = (/** @type {number} */ v) => `${v.toFixed(2)} mm`;
+/** Which folded sections are open (by gang number, or 'shared-…'), so they stay open when the cards redraw. */
+const openSubs = new Set();
+/** @param {string} key @param {string} title */
+function fold(key, title) {
   const d = document.createElement('details');
   d.className = 'sub';
-  const gi = S.gangs.indexOf(g);
-  d.open = openSizes.has(gi);
-  d.ontoggle = () => { if (d.open) openSizes.add(gi); else openSizes.delete(gi); };
+  d.open = openSubs.has(key);
+  d.ontoggle = () => { if (d.open) openSubs.add(key); else openSubs.delete(key); };
   const sum = document.createElement('summary');
-  sum.textContent = 'Lock sizes, latch, hinge and strap';
+  sum.textContent = title;
   d.append(sum);
-  const lid = g.kind === 'decora' || g.cover === 'full';
-  if (g.kind === 'toggle') {
-    if (g.cover === 'full') {
-      d.append(gangSlider(g, L_('fullHeight'), 'Lid height above the plate', 7, 24, 0.5, mm));
-      d.append(note('Set it a little more than the toggle’s tip sticks out, so the lid covers the toggle without touching it.'));
-    } else {
-      d.append(gangSlider(g, L_('armHeight'), 'Arm height above the plate', 3.5, 14, 0.5, mm));
-      d.append(note('The arm sits lower than the lever’s tip and bears on the lever, so it can’t swing past. If the arm won’t close over the lever, make it narrower or raise it a little.'));
-      d.append(gangSlider(g, L_('armW'), 'Arm width', 6, 20, 0.5, mm));
-    }
-    d.append(gangSlider(g, L_('windowW'), 'Window width', 12, 24, 0.5, mm));
-    d.append(gangSlider(g, L_('windowH'), 'Window height', 24, 40, 0.5, mm));
-  } else {
-    d.append(gangSlider(g, L_('armHeight'), 'Lid height above the plate', 4, 14, 0.5, mm));
-    d.append(note('Measure how far the raised end of the rocker sticks out from the plate, and set this 1 to 2 mm more.'));
-    if (g.cover !== 'full') d.append(gangSlider(g, L_('coverFrac'), 'Half lid covers', 0.25, 0.6, 0.05, (v) => `${Math.round(v * 100)}% of the rocker`));
-  }
-  d.append(gangSlider(g, L_('reach', false), 'Finger tab', 0, 16, 1, mm));
-  d.append(gangSelect(g, L_('latchStyle', false), 'Latch', [['slim', 'Slim snap: pegs on the tab into posts'], ['hook', 'Snap hook on the tab']]));
-  d.append(gangSlider(g, L_('latch', false), 'Latch grip', 0, 0.9, 0.1, (v) => (v ? `${v.toFixed(1)} mm` : 'off')));
+  return d;
+}
+const mm = (/** @type {number} */ v) => `${v} mm`;
+const mm1 = (/** @type {number} */ v) => `${v.toFixed(1)} mm`;
+const mm2 = (/** @type {number} */ v) => `${v.toFixed(2)} mm`;
+
+/** Label style settings. @param {HTMLElement} d @param {(f: FieldSpec) => Binding} bind */
+function labelStyleFields(d, bind) {
+  d.append(bSelect(bind(FIELDS.font), 'Font', FONTS.map((f) => [f.id, f.name])));
+  d.append(bSelect(bind(FIELDS.labelMode), 'Label', [['inlay', 'Inlaid, in a second color (flush)'], ['cut', 'Cut in, one color']]));
+  d.append(bLetter(bind(FIELDS.letter)));
+  d.append(note('A label never goes past its space, 1/4 mm in from each edge. Max keeps it as tall as its space allows as sizes change.'));
+  d.append(bAlign(bind(FIELDS.align)));
+  d.append(bSlider(bind(FIELDS.depth), 'Depth', 0.4, 1.2, 0.2, mm1));
+  d.append(bSlider(bind(FIELDS.iconWeight), 'Icon line weight', 1.5, 3.5, 0.1, (v) => v.toFixed(1)));
+  d.append(bSlider(bind(FIELDS.thicken), 'Thicken thin lines', 0, 0.3, 0.02, (v) => (v ? mm2(v) : 'off')));
+}
+/** Latch, hinge and strap, for any lock. @param {HTMLElement} d @param {(f: FieldSpec) => Binding} bind @param {any} L @param {boolean} lid */
+function latchFields(d, bind, L, lid) {
+  d.append(bSlider(bind(FIELDS.reach), 'Finger tab', 0, 16, 1, mm));
+  d.append(bSelect(bind(FIELDS.latchStyle), 'Latch', [['slim', 'Slim snap: pegs on the tab into posts'], ['hook', 'Snap hook on the tab']]));
+  d.append(bSlider(bind(FIELDS.latch), 'Latch grip', 0, 0.9, 0.1, (v) => (v ? `${v.toFixed(1)} mm` : 'off')));
   d.append(note(L.latchStyle === 'slim'
     ? `How far the pegs stand out from the ${lid ? 'lid' : 'arm'}'s sides (the slim snap uses up to 0.35 mm). 0 leaves the latch off.`
     : 'How far the hook reaches under its nub. More holds tighter; 0 leaves the latch off.'));
-  d.append(gangSelect(g, L_('hingePin', false), 'Hinge pin', [['printed', 'Printed pins that snap in once'], ['filament', 'A piece of 1.75 mm filament']]));
+  d.append(bSelect(bind(FIELDS.hingePin), 'Hinge pin', [['printed', 'Printed pins that snap in once'], ['filament', 'A piece of 1.75 mm filament']]));
   if (L.hingePin === 'filament') {
-    d.append(gangSlider(g, L_('pinBase', false), 'Pin hole, frame', 1.8, 2.2, 0.05, mm2));
-    d.append(gangSlider(g, L_('pinArm', false), 'Pin hole, arm', 1.9, 2.3, 0.05, mm2));
+    d.append(bSlider(bind(FIELDS.pinBase), 'Pin hole, frame', 1.8, 2.2, 0.05, mm2));
+    d.append(bSlider(bind(FIELDS.pinArm), 'Pin hole, arm', 1.9, 2.3, 0.05, mm2));
   }
-  if (!S.printPlate) d.append(gangSlider(g, L_('strapT', false), 'Strap thickness', 2, 4, 0.2, (v) => `${v.toFixed(1)} mm`));
-  return d;
+  if (!S.printPlate) d.append(bSlider(bind(FIELDS.strapT), 'Strap thickness', 2, 4, 0.2, mm1));
 }
+/** Toggle lock sizes. @param {HTMLElement} d @param {(f: FieldSpec) => Binding} bind @param {string} cover 'arm', 'full' or 'any' */
+function toggleSizes(d, bind, cover) {
+  if (cover !== 'arm') {
+    d.append(bSlider(bind(FIELDS.fullHeight), 'Lid height above the plate', 7, 24, 0.5, mm));
+    d.append(note('Set it a little more than the toggle’s tip sticks out, so the lid covers the toggle without touching it.'));
+  }
+  if (cover !== 'full') {
+    d.append(bSlider(bind(FIELDS.armHeight), 'Arm height above the plate', 3.5, 14, 0.5, mm));
+    d.append(note('The arm sits lower than the lever’s tip and bears on the lever, so it can’t swing past. If the arm won’t close over the lever, make it narrower or raise it a little.'));
+    d.append(bSlider(bind(FIELDS.armW), 'Arm width', 6, 20, 0.5, mm));
+  }
+  d.append(bSlider(bind(FIELDS.windowW), 'Window width', 12, 24, 0.5, mm));
+  d.append(bSlider(bind(FIELDS.windowH), 'Window height', 24, 40, 0.5, mm));
+}
+/** Decora lid sizes. @param {HTMLElement} d @param {(f: FieldSpec) => Binding} bind @param {boolean} half */
+function decoraSizes(d, bind, half) {
+  d.append(bSlider(bind(FIELDS.armHeight), 'Lid height above the plate', 4, 14, 0.5, mm));
+  d.append(note('Measure how far the raised end of the rocker sticks out from the plate, and set this 1 to 2 mm more.'));
+  if (half) d.append(bSlider(bind(FIELDS.coverFrac), 'Half lid covers', 0.25, 0.6, 0.05, (v) => `${Math.round(v * 100)}% of the rocker`));
+}
+const COVERS = /** @type {Record<string, [string, string][]>} */ ({
+  decora: [['bottom', 'Lid over the bottom half'], ['top', 'Lid over the top half'], ['full', 'Lid over the whole rocker']],
+  toggle: [['arm', 'An arm across the middle'], ['full', 'A lid over the whole toggle']],
+});
+const PORTS = /** @type {[string, string][]} */ ([['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']]);
 
 function renderGangs() {
+  letterUpdaters = [];
   const list = $('gang-list');
   list.textContent = '';
   S.gangs.forEach((g, i) => {
+    const bind = (/** @type {FieldSpec} */ f) => gangBind(g, f);
     const card = document.createElement('div');
     card.className = 'item';
     const head = document.createElement('div');
@@ -465,36 +564,33 @@ function renderGangs() {
     card.append(head);
     card.append(selectField('In this gang', [['toggle', 'Toggle switch'], ['decora', 'Decora rocker switch'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank']], g.kind, (v) => {
       const kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ (v);
-      if (kind !== g.kind && (g.armText === newGang(g.kind).armText)) g.armText = newGang(kind).armText;
-      if (kind !== g.kind) {
-        // take on the settings other gangs of this kind keep the same, or the defaults
-        const same = S.gangs.find((h) => h !== g && h.kind === kind);
-        g.lockSet = same ? { ...same.lockSet } : defaultLockSet(kind);
-        g.cover = same ? same.cover : newGang(kind).cover;
-      }
+      if (kind === g.kind) return;
+      if (g.armText === newGang(g.kind).armText) g.armText = newGang(kind).armText;
+      g.lockSet = defaultLockSet(kind);
+      g.cover = newGang(kind).cover;
       g.kind = kind;
-      if (kind === 'blank' || kind === 'keystone') g.lock = false;
-      else if (!LOCK_KINDS.includes(kind)) g.lock = false;
+      g.lock = LOCK_KINDS.includes(kind);
+      adoptShared(g);
     }));
     if (g.kind === 'keystone') {
       if (!S.printPlate) {
-        card.append(gangSelect(g, G_('ports'), 'Ports on your plate', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']]));
-        card.append(gangSelect(g, G_('tags'), 'Tags for your plate', [['joined', 'Top and bottom, joined by bars beside the ports'], ['separate', 'Separate top and bottom tags'], ['none', 'No tags']]));
+        card.append(bSelect(bind(FIELDS.ports), 'Ports on your plate', PORTS));
+        card.append(bSelect(bind(FIELDS.tags), 'Tags for your plate', [['joined', 'Top and bottom, joined by bars beside the ports'], ['separate', 'Separate top and bottom tags'], ['none', 'No tags']]));
         if (g.tags !== 'none') {
-          card.append(gangSelect(g, G_('tagHold'), 'Held on by', [['ring', 'A ring around each screw head, with tape or glue'], ['screw', 'The plate’s screws, through a hole']]));
+          card.append(bSelect(bind(FIELDS.tagHold), 'Held on by', [['ring', 'A ring around each screw head, with tape or glue'], ['screw', 'The plate’s screws, through a hole']]));
           card.append(textField('Top tag', g.tagTop, (v) => { g.tagTop = v; }, 'Internet {house-wifi}', LABEL_PICKS));
           card.append(textField('Bottom tag', g.tagBottom, (v) => { g.tagBottom = v; }, g.tags === 'joined' ? 'Leave empty for a plain bottom tag' : 'Leave empty for no bottom tag'));
         }
-        card.append(note('For a label beside each port, tick Print a new wall plate above.'));
+        card.append(note('For a label beside each port, tick Print a new wall plate.'));
       } else {
-        card.append(gangSelect(g, G_('ports'), 'Ports', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']]));
-        card.append(gangSelect(g, G_('portLabelStyle'), 'Labels', [['beside', 'Beside each port'], ['aboveBelow', 'One above the ports, one below']]));
+        card.append(bSelect(bind(FIELDS.ports), 'Ports', PORTS));
+        card.append(bSelect(bind(FIELDS.portLabelStyle), 'Labels', [['beside', 'Beside each port'], ['aboveBelow', 'One above the ports, one below']]));
       }
       if (S.printPlate && g.portLabelStyle === 'aboveBelow') {
         card.append(textField('Label above the ports', g.tagTop, (v) => { g.tagTop = v; }, 'In: Router', LABEL_PICKS));
         card.append(textField('Label below the ports', g.tagBottom, (v) => { g.tagBottom = v; }, 'Out: Office'));
       } else if (S.printPlate) {
-        if (g.ports <= 3) card.append(gangSelect(g, G_('portSide'), 'Port labels go', [['right', 'Right of the ports'], ['left', 'Left of the ports']]));
+        if (g.ports <= 3) card.append(bSelect(bind(FIELDS.portSide), 'Port labels go', [['right', 'Right of the ports'], ['left', 'Left of the ports']]));
         for (let j = 0; j < g.ports; j++) {
           const where = g.ports > 3 ? ` (${j % 2 ? 'right' : 'left'} column)` : '';
           card.append(textField(`Port ${j + 1} label${where}`, g.portTexts[j] ?? '', (v) => { g.portTexts[j] = v; }, j === 0 ? 'IN' : j === 1 ? 'OUT' : 'TV {tv-minimal}'));
@@ -507,39 +603,96 @@ function renderGangs() {
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = g.lock;
-      cb.onchange = () => { g.lock = cb.checked; renderGangs(); schedule(); };
+      cb.onchange = () => { g.lock = cb.checked; if (g.lock) adoptShared(g); renderGangs(); schedule(); };
       lock.append(cb, ' Lock cover');
       card.append(lock);
       if (g.lock) {
-        const covers = /** @type {[string, string][]} */ (g.kind === 'decora'
-          ? [['bottom', 'Lid over the bottom half'], ['top', 'Lid over the top half'], ['full', 'Lid over the whole rocker']]
-          : [['arm', 'An arm across the middle'], ['full', 'A lid over the whole toggle']]);
-        if (!covers.some(([v]) => v === g.cover)) g.cover = /** @type {any} */ (covers[0][0]);
-        card.append(gangSelect(g, G_('cover'), 'Covers', covers));
+        if (!COVERS[g.kind].some(([v]) => v === g.cover)) g.cover = /** @type {any} */ (COVERS[g.kind][0][0]);
+        card.append(bSelect(bind(FIELDS.cover), 'Covers', COVERS[g.kind]));
         if (g.kind === 'decora' && g.cover !== 'full') card.append(note('Cover the half that sticks out when the switch is set the way you want to keep it. Pressing that half is what would flip it.'));
-        card.append(gangSelect(g, G_('hinge', false), 'Hinge', [['right', 'Hinge on the right'], ['left', 'Hinge on the left']]));
+        card.append(bSelect(bind(FIELDS.hinge), 'Hinge', [['right', 'Hinge on the right'], ['left', 'Hinge on the left']]));
         const bar = g.kind === 'decora' || g.cover === 'full' ? 'lid' : 'arm';
         if (S.printPlate) {
-          card.append(gangSelect(g, G_('labelOn', false), 'Label goes', [['lock', `On the lock’s ${bar}`], ['plate', 'On the plate']]));
+          card.append(bSelect(bind(FIELDS.labelOn), 'Label goes', [['lock', `On the lock’s ${bar}`], ['plate', 'On the plate']]));
           card.append(textField('Label', g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
-          if (g.labelOn === 'plate') card.append(gangSelect(g, G_('platePos', false), 'Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']]));
+          if (g.labelOn === 'plate') card.append(bSelect(bind(FIELDS.platePos), 'Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']]));
         } else {
           card.append(textField(`Label on the ${bar}`, g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
         }
         if (g.kind === 'toggle' && !S.printPlate) {
-          card.append(gangSelect(g, G_('panel'), 'Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']]));
+          card.append(bSelect(bind(FIELDS.panel), 'Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']]));
           if (g.panel !== 'none') card.append(textField('Panel label', g.panelText, (v) => { g.panelText = v; }, 'Same as the arm', LABEL_PICKS));
         }
-        card.append(lockSizes(g));
       }
     }
-    if (S.printPlate && !(g.lock && LOCK_KINDS.includes(g.kind)) && !(g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow')) {
+    if (S.printPlate && !lockish(g) && !(g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow')) {
       card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : '', LABEL_PICKS));
-      if (g.kind !== 'blank') card.append(gangSelect(g, G_('platePos', false), 'Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']]));
+      if (g.kind !== 'blank') card.append(bSelect(bind(FIELDS.platePos), 'Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']]));
+    }
+    const style = fold(`${i}-style`, 'Label style');
+    labelStyleFields(style, bind);
+    card.append(style);
+    if (lockish(g)) {
+      const d = fold(`${i}-lock`, 'Lock sizes, latch, hinge and strap');
+      if (g.kind === 'toggle') toggleSizes(d, bind, g.cover === 'full' ? 'full' : 'arm');
+      else decoraSizes(d, bind, g.cover !== 'full');
+      latchFields(d, bind, g.lockSet, g.kind === 'decora' || g.cover === 'full');
+      card.append(d);
     }
     list.append(card);
   });
+  renderShared();
   $('plate-settings').hidden = !S.printPlate;
+}
+
+/** Shared settings: one control per setting, changing it on every gang that keeps it the same. */
+function renderShared() {
+  const box = $('shared-body');
+  box.textContent = '';
+  if (S.gangs.length < 2) {
+    box.append(note('With one gang, all its settings are in its card. With two or more, the settings here change them all at once.'));
+    return;
+  }
+  box.append(note('Changes here go to every gang, except where a gang has Same on all unticked for that setting.'));
+  const all = (/** @type {FieldSpec} */ f) => sharedBind(f, 'toggle');
+  const style = fold('shared-style', 'Label style');
+  labelStyleFields(style, all);
+  box.append(style);
+  const locks = S.gangs.filter(lockish);
+  if (locks.length) {
+    const d = fold('shared-lock', 'Locks: latch, hinge and strap');
+    d.append(bSelect(all(FIELDS.hinge), 'Hinge', [['right', 'Hinge on the right'], ['left', 'Hinge on the left']]));
+    if (S.printPlate) d.append(bSelect(all(FIELDS.labelOn), 'Label goes', [['lock', 'On the lock'], ['plate', 'On the plate']]));
+    const first = group(FIELDS.latchStyle, 'toggle')[0] ?? locks[0];
+    latchFields(d, all, first.lockSet, false);
+    box.append(d);
+  }
+  for (const K of ['toggle', 'decora']) {
+    const ks = locks.filter((h) => h.kind === K);
+    if (!ks.length) continue;
+    const k = (/** @type {FieldSpec} */ f) => sharedBind(f, K);
+    const d = fold(`shared-${K}`, K === 'toggle' ? 'Toggle locks' : 'Decora locks');
+    d.append(bSelect(k(FIELDS.cover), 'Covers', COVERS[K]));
+    if (K === 'toggle') {
+      const covers = new Set(ks.map((h) => (h.cover === 'full' ? 'full' : 'arm')));
+      toggleSizes(d, k, covers.size > 1 ? 'any' : [...covers][0]);
+    } else decoraSizes(d, k, ks.some((h) => h.cover !== 'full'));
+    box.append(d);
+  }
+  if (S.gangs.some((h) => h.kind === 'keystone')) {
+    const k = (/** @type {FieldSpec} */ f) => sharedBind(f, 'keystone');
+    const d = fold('shared-keystone', 'Keystone');
+    d.append(bSelect(k(FIELDS.ports), 'Ports', PORTS));
+    if (S.printPlate) {
+      d.append(bSelect(k(FIELDS.portLabelStyle), 'Labels', [['beside', 'Beside each port'], ['aboveBelow', 'One above the ports, one below']]));
+      d.append(bSelect(k(FIELDS.portSide), 'Port labels go (1 to 3 ports)', [['right', 'Right of the ports'], ['left', 'Left of the ports']]));
+    } else {
+      d.append(bSelect(k(FIELDS.tags), 'Tags for your plate', [['joined', 'Top and bottom, joined by bars beside the ports'], ['separate', 'Separate top and bottom tags'], ['none', 'No tags']]));
+      d.append(bSelect(k(FIELDS.tagHold), 'Held on by', [['ring', 'A ring around each screw head, with tape or glue'], ['screw', 'The plate’s screws, through a hole']]));
+    }
+    box.append(d);
+  }
+  if (S.printPlate) box.append(bSelect(all(FIELDS.platePos), 'Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']]));
 }
 
 // ---------- icon picker
@@ -691,13 +844,8 @@ async function rebuild() {
     console.error(e);
     return;
   }
-  // the letter height can go as tall as the roomiest label spot in use, no taller
-  const letterEl = /** @type {HTMLInputElement} */ ($('letter'));
-  const maxH = Math.max(3, Math.floor((last.labelRoom ?? 16) * 2) / 2);
-  letterEl.max = String(maxH);
-  // a setting taller than that is kept (it comes back if the label moves somewhere roomier) but shows as the top
-  letterEl.value = String(S.letterMax ? maxH : Math.min(S.letter, maxH));
-  $('o-letter').textContent = S.letterMax ? `Max (${maxH} mm)` : `${Math.min(S.letter, maxH)} mm`;
+  // each letter height slider tops out at the room its labels have (a taller setting is kept, and comes back with more room)
+  for (const f of letterUpdaters) f();
   showLast();
   const res = $('result');
   res.textContent = '';

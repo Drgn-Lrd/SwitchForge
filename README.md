@@ -20,12 +20,14 @@ It runs entirely in your browser: nothing is uploaded.
   the switch.
 - **Hinge:** printed pins on the arm that snap down slots into the frame's knuckles once and then turn (the default),
   or a piece of 1.75 mm filament as the pin.
-- **Settings for each gang:** each gang's card (Gang 1, Gang 2 and so on) holds what's in it (toggle, Decora, keystone
-  or blank) and, folded away, its lock sizes, latch, hinge and strap.
+- **Settings for each gang:** each gang's card (Gang 1, Gang 2 and so on) holds everything that can differ between
+  gangs: what's in it (toggle, Decora, keystone or blank), its labels and their style (font, letter height, alignment,
+  depth), and, folded away, its lock sizes, latch, hinge and strap.
+- **Shared settings:** with more than one gang, this folded section changes a setting on every gang at once. A gang
+  with Same on all unticked for that setting keeps its own; tick it again and it takes the shared value back. Lock
+  sizes are shared among gangs of the same kind (toggle with toggle, Decora with Decora).
 - **Back to the default, undo and redo:** every setting but the label wording has a ↺ button that puts it back to its
   default, and Undo and Redo (or Ctrl+Z and Ctrl+Y) step through your changes.
-- **Same on all gangs:** with more than one gang, each gang setting has a Same on all box. Ticked, changing it on one
-  gang changes it on the others (sizes only among gangs of the same kind). Untick it to set a gang on its own.
 - **On a printed plate:** when you print the wall plate too, the lock drops its strap. Its frame sits right on the
   plate, held by 4 short pieces of 1.75 mm filament as dowels in matching holes (a drop of glue if you like).
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.

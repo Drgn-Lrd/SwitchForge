@@ -324,7 +324,7 @@ await test('Max makes the label as tall as the arm allows and follows the arm wi
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle')];
   s.gangs[0].armText = 'ON';
-  s.letterMax = true;
+  s.gangs[0].labelSet.letterMax = true;
   for (const w of [8, 12]) {
     s.gangs[0].lockSet.armW = w;
     const b = armLabelBounds(buildAll(wasm, s));
@@ -337,8 +337,8 @@ await test('labels line up left, right, top and bottom in their space', () => {
   s.gangs = [newGang('toggle')];
   s.gangs[0].armText = 'ON';
   s.gangs[0].lockSet.armW = 14;
-  s.letter = 5;
-  const at = (/** @type {any} */ h, /** @type {any} */ v) => { s.alignH = h; s.alignV = v; return armLabelBounds(buildAll(wasm, s)); };
+  s.gangs[0].labelSet.letter = 5;
+  const at = (/** @type {any} */ h, /** @type {any} */ v) => { s.gangs[0].labelSet.alignH = h; s.gangs[0].labelSet.alignV = v; return armLabelBounds(buildAll(wasm, s)); };
   const c = at('center', 'middle'), l = at('left', 'top'), r = at('right', 'bottom');
   assert(l.x0 < c.x0 - 2 && r.x1 > c.x1 + 2, `x: left ${l.x0.toFixed(1)}, center ${c.x0.toFixed(1)}, right ${r.x1.toFixed(1)} vs ${c.x1.toFixed(1)}`);
   assert(l.y1 > c.y1 + 2 && r.y0 < c.y0 - 2, `y: top ${l.y1.toFixed(1)} vs ${c.y1.toFixed(1)}, bottom ${r.y0.toFixed(1)} vs ${c.y0.toFixed(1)}`);
