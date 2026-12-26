@@ -1,0 +1,274 @@
+/**
+ * SwitchForge tests that run without a browser:  node tests/run.mjs
+ * mesh-kit must be cloned beside this repo (../mesh-kit). Labels need a canvas:
+ * @napi-rs/canvas, found as an installed package or through SWITCHFORGE_CANVAS
+ * (a folder that holds node_modules/@napi-rs/canvas). Without it, label tests are skipped.
+ */
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import Module from '../../mesh-kit/v0.7.1/lib/manifold.js';
+import { blobSource } from '../../mesh-kit/v0.7.1/src/byte-source.js';
+import { loadModel } from '../../mesh-kit/v0.7.1/src/model-loader.js';
+import { configureLabels, loadFonts, labelShape, splitRuns, traceAlpha } from '../js/label.js';
+import { loadAllIcons, searchIcons, getIcon } from '../js/icons.js';
+import { buildLock, lockLayout, LOCK_DEFAULTS } from '../js/lock.js';
+import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from '../js/plate.js';
+import { DEFAULT_SETTINGS, newGang, buildAll, BED } from '../js/model.js';
+import { layoutOnBed, write3mf } from '../js/export3mf.js';
+import { SWITCHES, SCREW } from '../js/dims.js';
+import { meshBounds } from '../js/geom.js';
+import { readFileSync } from 'node:fs';
+
+const here = (/** @type {string} */ p) => fileURLToPath(new URL(p, import.meta.url));
+const wasm = await Module();
+wasm.setup();
+
+// ---------- canvas for labels
+/** @type {any} */
+let NC = null;
+for (const from of [process.env.SWITCHFORGE_CANVAS, here('../'), '/opt/node-tools']) {
+  if (!from) continue;
+  try {
+    NC = createRequire(from.replace(/\/?$/, '/') + 'node_modules/')('@napi-rs/canvas');
+    break;
+  } catch { /* try the next */ }
+}
+if (NC) {
+  configureLabels({ makeCanvas: (w, h) => NC.createCanvas(w, h), Path2D: NC.Path2D, loadFont: async (fam, url) => { NC.GlobalFonts.registerFromPath(fileURLToPath(url), fam); } });
+  await loadFonts(new URL('../fonts/', import.meta.url).href);
+  await loadAllIcons(JSON.parse(readFileSync(here('../icons/lucide.json'), 'utf8')));
+} else {
+  console.log('  (no @napi-rs/canvas: label tests skipped)');
+}
+
+let failed = 0, passed = 0;
+/** @param {string} name @param {() => void | Promise<void>} fn */
+async function test(name, fn) {
+  try { await fn(); passed++; console.log('  ok   ' + name); }
+  catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e instanceof Error ? e.stack : e)); }
+}
+/** @param {any} c @param {string} msg */
+function assert(c, msg) { if (!c) throw new Error(msg); }
+
+/** @param {{ positions: Float32Array, indices: Uint32Array }} m */
+function solid(m) {
+  const me = new wasm.Mesh({ numProp: 3, vertProperties: m.positions, triVerts: m.indices });
+  me.merge();
+  return new wasm.Manifold(me);
+}
+/** Volume two meshes share, mm3. */
+function overlap(/** @type {any} */ a, /** @type {any} */ b) {
+  const A = solid(a), B = solid(b);
+  const i = A.intersect(B);
+  const v = i.volume();
+  A.delete(); B.delete(); i.delete();
+  return v;
+}
+/** Turn a mesh about an axis through point p along dir, by deg. */
+function turnAbout(/** @type {any} */ m, /** @type {number[]} */ p, /** @type {number[]} */ dir, /** @type {number} */ deg) {
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a);
+  const [x, y, z] = dir.map((v) => v / Math.hypot(...dir));
+  const R = [
+    [c + x * x * (1 - c), x * y * (1 - c) - z * s, x * z * (1 - c) + y * s],
+    [y * x * (1 - c) + z * s, c + y * y * (1 - c), y * z * (1 - c) - x * s],
+    [z * x * (1 - c) - y * s, z * y * (1 - c) + x * s, c + z * z * (1 - c)],
+  ];
+  const P = new Float32Array(m.positions.length);
+  for (let i = 0; i < P.length; i += 3) {
+    const v = [m.positions[i] - p[0], m.positions[i + 1] - p[1], m.positions[i + 2] - p[2]];
+    for (let k = 0; k < 3; k++) P[i + k] = R[k][0] * v[0] + R[k][1] * v[1] + R[k][2] * v[2] + p[k];
+  }
+  return { positions: P, indices: m.indices };
+}
+
+const style = { font: 'atkinson', iconWeight: 2.4, thicken: 0.06, align: /** @type {'center'} */ ('center') };
+const spec = (/** @type {string} */ text) => (NC ? { text, style, depth: 0.6, mode: /** @type {'inlay'} */ ('inlay'), maxH: 7 } : null);
+
+console.log('Labels');
+await test('text splits into words, emoji and icons', () => {
+  const r = splitRuns('Ring 📹 {webcam}');
+  assert(r.length === 4 && r[0].kind === 'text' && r[1].kind === 'emoji' && r[3].kind === 'icon', JSON.stringify(r));
+  const z = splitRuns('👨‍👩‍👧 ok');
+  assert(z[0].kind === 'emoji' && z[0].s === '👨‍👩‍👧', 'a joined emoji stays one piece');
+});
+await test('tracing a filled square gives one ring of the right size', () => {
+  const w = 20, h = 20, d = new Uint8ClampedArray(w * h * 4);
+  for (let y = 5; y < 15; y++) for (let x = 5; x < 15; x++) d[(y * w + x) * 4 + 3] = 255;
+  const rings = traceAlpha(d, w, h);
+  assert(rings.length === 1, `${rings.length} rings`);
+  const xs = rings[0].map((p) => p[0]);
+  assert(Math.abs(Math.max(...xs) - Math.min(...xs) - 10) < 1.1, 'width');
+});
+await test('icons: built-in set and search of the full set', () => {
+  assert(getIcon('webcam') && getIcon('doorbell-camera') && getIcon('smart-bulb'), 'built-in icons');
+  if (NC) assert(searchIcons('camera').length > 5, 'search finds cameras');
+});
+if (NC) {
+  for (const t of ['Ring 📹', 'Hue {smart-bulb}', 'Lights\n{lamp-ceiling} 💡', '{webcam}']) {
+    await test(`label "${t.replace('\n', ' / ')}" fits its box`, () => {
+      const s = /** @type {any} */ (labelShape(t, style, { maxW: 30, maxH: 9 }));
+      assert(s && s.rings.length > 0, 'no outline');
+      assert(s.width <= 30.01 && s.height <= 9.01, `${s.width} x ${s.height}`);
+      assert(s.width > 4 && s.height > 4, 'too small');
+      assert(!s.missing.length, 'missing ' + s.missing);
+    });
+  }
+  await test('every font draws', () => {
+    for (const font of ['atkinson', 'condensed', 'stencil', 'blackops']) {
+      const s = labelShape('Ring 1', { ...style, font }, { maxW: 30, maxH: 8 });
+      assert(s && s.rings.length >= 4, font);
+    }
+  });
+  await test('an unknown icon is reported', () => {
+    const s = /** @type {any} */ (labelShape('A {no-such-icon}', style, { maxW: 30, maxH: 8 }));
+    assert(s.missing[0] === 'no-such-icon', 'not reported');
+  });
+}
+
+console.log('Lock covers');
+const combos = [];
+for (const kind of /** @type {('toggle'|'decora')[]} */ (['toggle', 'decora'])) {
+  for (const hinge of /** @type {('left'|'right'|'top')[]} */ (kind === 'decora' ? ['left', 'right', 'top'] : ['left', 'right'])) {
+    for (const panel of /** @type {('none'|'both')[]} */ (kind === 'toggle' ? ['none', 'both'] : ['none'])) combos.push({ kind, hinge, panel });
+  }
+}
+for (const c of combos) {
+  await test(`${c.kind} lock, hinge ${c.hinge}, panels ${c.panel}`, () => {
+    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel };
+    const r = buildLock(wasm, o, { arm: spec(c.kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring 📹'), panel: spec('Ring') });
+    assert(!r.notes.length, r.notes.join(' '));
+    const base = r.parts[0], arm = r.parts[1];
+    const B = base.pieces[0].wall, A = arm.pieces[0].wall;
+    for (const p of [...base.pieces, ...arm.pieces]) {
+      const m = solid(p.wall);
+      assert(m.status() === 'NoError' && m.volume() > 0, `${p.name} is not a closed solid`);
+      m.delete();
+      const pb = meshBounds(p.print);
+      assert(Math.abs(pb.min[2]) < 0.01 || p.filament === 2, `${p.name} doesn't sit on the bed (${pb.min[2]})`);
+      assert(pb.max[0] - pb.min[0] < BED.x && pb.max[1] - pb.min[1] < BED.y, 'too big for the bed');
+    }
+    // the base sits on the plate face, nothing below it
+    assert(Math.abs(meshBounds(B).min[2]) < 0.01, 'base not on the plate');
+    // the arm clears the base shut and fully open
+    assert(overlap(A, B) < 0.05, `arm hits the base when shut: ${overlap(A, B).toFixed(2)} mm3`);
+    const h = /** @type {any} */ (arm.hinge);
+    for (const deg of [45, 90, 135, 180]) {
+      const turned = turnAbout(A, h.point, h.dir, deg);
+      const v = overlap(turned, B);
+      assert(v < 0.05, `arm hits the base at ${deg}°: ${v.toFixed(2)} mm3`);
+    }
+    // opening lifts the free end away from the wall first
+    const at45 = meshBounds(turnAbout(A, h.point, h.dir, 45));
+    assert(at45.max[2] > meshBounds(A).max[2] + 3, 'the arm should swing out from the wall');
+    // the pin hole runs clear through both parts
+    const L = lockLayout(o);
+    const pinR = 0.85;
+    const pin = wasm.Manifold.cylinder(L.Lh + 2, pinR, pinR, 24).rotate([-90, 0, 0]).translate([L.axisX, -L.Lh / 2 - 1, L.zc]).rotate([0, 0, L.turn]);
+    for (const [nm, m] of [['base', B], ['arm', A]]) {
+      const S = solid(/** @type {any} */ (m));
+      const i = S.intersect(pin);
+      assert(i.volume() < 0.01, `the pin hits the ${nm}: ${i.volume().toFixed(3)} mm3`);
+      S.delete(); i.delete();
+    }
+    pin.delete();
+    // the window leaves the switch free
+    const sw = SWITCHES[c.kind];
+    const op = /** @type {{ w: number, h: number }} */ (sw.opening);
+    const win = wasm.Manifold.cube([op.w, op.h, 20]).translate([-op.w / 2, -op.h / 2, -1]);
+    const S = solid(B);
+    const i = S.intersect(win);
+    assert(i.volume() < 0.01, 'the frame covers the switch opening');
+    S.delete(); i.delete(); win.delete();
+    // the screws go straight through and the driver has room
+    for (const sy of [-sw.screwGap / 2, sw.screwGap / 2]) {
+      const shaft = wasm.Manifold.cylinder(40, SCREW.hole / 2 - 0.1, SCREW.hole / 2 - 0.1, 24).translate([0, sy, -1]);
+      const head = wasm.Manifold.cylinder(30, SCREW.head / 2 - 0.2, SCREW.head / 2 - 0.2, 24).translate([0, sy, o.strapT + 0.05]);
+      for (const m of [B, A]) {
+        for (const t of [shaft, head]) {
+          const M = solid(m);
+          const ii = M.intersect(t);
+          assert(ii.volume() < 0.01, 'something covers a screw');
+          M.delete(); ii.delete();
+        }
+      }
+      shaft.delete(); head.delete();
+    }
+    // labels: flush with the face, not inside the body
+    if (NC) {
+      const lab = arm.pieces.find((p) => p.filament === 2);
+      assert(lab, 'no arm label');
+      assert(overlap(lab.wall, A) < 0.05, 'the label overlaps the arm');
+      const lb = meshBounds(lab.wall);
+      assert(Math.abs(lb.max[2] - (o.armHeight + o.armT)) < 0.02, `label not flush: ${lb.max[2]}`);
+      const pb = meshBounds(lab.print);
+      assert(Math.abs(pb.min[2]) < 0.02, 'the arm label should print first, on the bed');
+      if (c.panel !== 'none') assert(base.pieces.some((p) => p.filament === 2), 'no panel label');
+    }
+  });
+}
+await test('cut-in labels leave a recess and no second part', () => {
+  if (!NC) return;
+  const r = buildLock(wasm, LOCK_DEFAULTS.toggle, { arm: { .../** @type {any} */ (spec('Ring')), mode: 'cut' }, panel: null });
+  assert(r.parts[1].pieces.length === 1, 'a label part was made');
+});
+await test('two Decora locks with left hinges fit side by side', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('decora'), newGang('decora')];
+  s.gangs.forEach((g) => { g.armText = ''; });
+  const r = buildAll(wasm, s);
+  assert(!r.info.some((i) => /overlap/.test(i.text)), r.info.map((i) => i.text).join(' | '));
+});
+
+console.log('Printed plates');
+for (const size of /** @type {('standard'|'midway'|'jumbo')[]} */ (['standard', 'midway', 'jumbo'])) {
+  for (const kinds of /** @type {('toggle'|'decora'|'blank')[][]} */ ([['toggle'], ['decora'], ['blank'], ['toggle', 'decora'], ['decora', 'toggle', 'blank', 'toggle']])) {
+    await test(`${size} plate: ${kinds.join(', ')}`, () => {
+      const gangs = kinds.map((kind) => ({ kind, label: spec(kind === 'blank' ? 'Porch {lightbulb}' : 'Hall'), labelPos: /** @type {'below'} */ ('below'), covered: null }));
+      const o = { ...PLATE_DEFAULTS, size };
+      const r = buildPlate(wasm, gangs, o);
+      assert(!r.notes.length, r.notes.join(' '));
+      const body = r.part.pieces[0];
+      const m = solid(body.wall);
+      assert(m.status() === 'NoError', 'not a closed solid');
+      m.delete();
+      const pb = meshBounds(body.print);
+      assert(Math.abs(pb.min[2]) < 0.01, 'does not sit on the bed');
+      assert(pb.max[0] - pb.min[0] <= BED.x && pb.max[1] - pb.min[1] <= BED.y, 'too big for the bed');
+      if (NC) {
+        const lab = r.part.pieces.find((p) => p.filament === 2);
+        assert(lab, 'no labels');
+        assert(Math.abs(meshBounds(lab.print).min[2]) < 0.02, 'plate labels should be on the bed');
+        assert(overlap(lab.wall, body.wall) < 0.05, 'labels overlap the plate');
+      }
+      gangs.forEach((g, i) => assert(gangLabelBox(g, 0, gangs.length, o), `gang ${i + 1} has no label room`));
+    });
+  }
+}
+
+console.log('3MF');
+await test('saves and reads back with each label on filament 2', async () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle'), newGang('decora')];
+  s.printPlate = true;
+  s.gangs[0].plateText = NC ? 'Porch' : '';
+  const r = buildAll(wasm, s);
+  const laid = layoutOnBed(r.out, { bedX: BED.x, bedY: BED.y });
+  assert(laid.fits, 'does not fit the bed');
+  const { blob } = write3mf(laid.parts, 'test');
+  const m = await loadModel(blobSource(blob), 'test.3mf');
+  const objects = new Set(m.parts.map((p) => p.objectIndex));
+  assert(objects.size === r.out.length, `${objects.size} objects for ${r.out.length} parts`);
+  if (NC) {
+    const labels = m.parts.filter((p) => /label/i.test(p.name));
+    assert(labels.length >= 3, `${labels.length} label parts`);
+    assert(labels.every((p) => p.extruder === 2), 'a label is not on filament 2');
+    assert(m.parts.filter((p) => !/label/i.test(p.name)).every((p) => p.extruder === 1), 'a body is not on filament 1');
+  }
+  for (const p of laid.parts) for (const q of p.pieces) {
+    const b = meshBounds(q);
+    assert(b.min[0] >= -0.01 && b.max[0] <= BED.x + 0.01 && b.min[1] >= -0.01 && b.max[1] <= BED.y + 0.01, `${q.name} off the bed`);
+  }
+});
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

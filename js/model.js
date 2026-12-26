@@ -1,0 +1,166 @@
+/**
+ * Everything SwitchForge makes from one set of choices: the lock covers, the
+ * printed plate, the preview scene and the parts for the 3MF. No page code here,
+ * so the tests and the test-print maker use it too.
+ */
+import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES } from './dims.js';
+import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
+import { buildPlate, PLATE_DEFAULTS } from './plate.js';
+
+/**
+ * @typedef {object} GangChoice
+ * @property {'toggle'|'decora'|'blank'} kind
+ * @property {boolean} lock
+ * @property {'left'|'right'|'top'} hinge
+ * @property {string} armText label on the arm or lid
+ * @property {'none'|'below'|'above'|'both'} panel label panels on a toggle lock's strap
+ * @property {string} panelText blank: same as the arm
+ * @property {string} plateText label on a printed plate
+ * @property {'below'|'above'} platePos
+ */
+
+export const BED = { x: 270, y: 270 }; // Snapmaker U1
+
+/** @returns {GangChoice} */
+export function newGang(kind = /** @type {'toggle'|'decora'|'blank'} */ ('toggle')) {
+  return { kind, lock: kind !== 'blank', hinge: 'left', armText: kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring 📹', panel: 'none', panelText: '', plateText: '', platePos: 'below' };
+}
+
+export const DEFAULT_SETTINGS = {
+  gangs: [newGang('toggle')],
+  plateSize: /** @type {'standard'|'midway'|'jumbo'} */ ('standard'),
+  printPlate: false,
+  font: 'atkinson',
+  labelMode: /** @type {'inlay'|'cut'} */ ('inlay'),
+  letter: 7,
+  depth: 0.6,
+  iconWeight: 2.4,
+  thicken: 0.06,
+  toggle: { armHeight: 9, windowW: 16, windowH: 32, armW: 12, reach: 6 },
+  decora: { armHeight: 7, reach: 6 },
+  pinBase: 1.95,
+  pinArm: 2.05,
+  catchH: 0.5,
+  strapT: 2.4,
+  plate: { depth: 5.5, face: 2.6 },
+};
+/** @typedef {typeof DEFAULT_SETTINGS} Settings */
+
+/** @param {Settings} s @param {GangChoice} g @returns {import('./lock.js').LockOptions} */
+export function lockOptions(s, g) {
+  const kind = g.kind === 'decora' ? 'decora' : 'toggle';
+  const base = LOCK_DEFAULTS[kind];
+  const per = kind === 'decora' ? s.decora : s.toggle;
+  return {
+    ...base,
+    ...per,
+    hinge: kind === 'toggle' && g.hinge === 'top' ? 'left' : g.hinge,
+    pinBase: s.pinBase,
+    pinArm: s.pinArm,
+    catchH: s.catchH,
+    strapT: s.strapT,
+    panel: kind === 'toggle' ? g.panel : 'none',
+  };
+}
+
+/** @param {Settings} s @param {string} text @returns {import('./lock.js').LabelSpec | null} */
+export function labelSpec(s, text) {
+  const t = (text ?? '').trim();
+  if (!t) return null;
+  const lines = t.split('\n').filter((l) => l.trim()).length || 1;
+  return {
+    text: t,
+    style: { font: s.font, iconWeight: s.iconWeight, thicken: s.thicken, align: 'center' },
+    depth: s.depth,
+    mode: s.labelMode,
+    maxH: s.letter * (1 + (lines - 1) * 1.22),
+  };
+}
+
+/**
+ * @param {any} wasm @param {Settings} s
+ * @param {Map<string, any>} [cache] keeps the stock plate between rebuilds
+ */
+export function buildAll(wasm, s, cache = new Map()) {
+  const n = s.gangs.length;
+  const xs = gangCenters(n);
+  const P = plateSize(n, s.plateSize);
+  const depth = s.printPlate ? s.plate.depth : STOCK_PLATE_DEPTH;
+  /** @type {{ text: string, kind: 'ok'|'warn'|'wip' }[]} */
+  const info = [];
+  const tag = (/** @type {number} */ i) => (n > 1 ? `Gang ${i + 1}: ` : '');
+  /** @type {import('./viewer.js').ViewPart[]} */
+  const parts = [];
+  /** @type {import('./export3mf.js').OutPart[]} */
+  const out = [];
+  /** @type {(number[] | null)[]} */
+  const covered = [];
+  /** @type {{ i: number, box: number[], open: number[], hingeX: number, top: boolean }[]} */
+  const strapBoxes = [];
+  let pins = 0;
+  s.gangs.forEach((g, i) => {
+    covered.push(null);
+    if (g.kind === 'blank' || !g.lock) return;
+    const o = lockOptions(s, g);
+    const res = buildLock(wasm, o, { arm: labelSpec(s, g.armText), panel: labelSpec(s, g.panelText) });
+    for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
+    const L = res.layout;
+    covered[i] = [L.strap[1], L.strap[3]];
+    strapBoxes.push({ i, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX), top: o.hinge === 'top' });
+    const label = n > 1 ? ` (gang ${i + 1})` : '';
+    for (const p of res.parts) {
+      parts.push({ ...p, offset: [xs[i], 0, depth] });
+      out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
+    }
+    pins++;
+    info.push({ text: `${tag(i)}${SWITCHES[g.kind].name} lock: a base and ${g.kind === 'decora' ? 'a lid' : 'an arm'}, joined by a ${pinLength(o)} mm piece of 1.75 mm filament as the hinge pin.`, kind: 'ok' });
+  });
+  // neighbors: covers that touch, or an arm that opens onto the next cover
+  for (const a of strapBoxes) for (const b of strapBoxes) {
+    if (b.i !== a.i + 1) continue;
+    if (a.box[2] > b.box[0] + 0.01) info.push({ text: `The lock covers on gangs ${a.i + 1} and ${b.i + 1} overlap by ${(a.box[2] - b.box[0]).toFixed(1)} mm. Try the hinge on the other side, or on top for Decora.`, kind: 'warn' });
+  }
+  for (const a of strapBoxes) for (const b of strapBoxes) {
+    if (a.i === b.i || a.top) continue;
+    // the open arm lies across [lo, hi] in X; anything of the neighbor's there holds it short of flat
+    const lo = Math.min(a.open[0], a.hingeX), hi = Math.max(a.open[0], a.hingeX);
+    if (lo < b.box[2] && hi > b.box[0]) {
+      info.push({ text: `Gang ${a.i + 1}'s ${s.gangs[a.i].kind === 'decora' ? 'lid' : 'arm'} opens onto gang ${b.i + 1}'s cover and rests on it, short of fully open. The hinge on the other side opens it the other way.`, kind: 'wip' });
+    }
+  }
+  /** @type {import('./viewer.js').ViewPart | null} */
+  let stockPlate = null;
+  const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face };
+  if (s.printPlate) {
+    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, g.plateText), labelPos: g.platePos, covered: covered[i] }));
+    const res = buildPlate(wasm, gangs, plateOpts);
+    for (const note of res.notes) info.push({ text: note, kind: 'warn' });
+    parts.push({ ...res.part, offset: [0, 0, 0] });
+    out.push({ name: res.part.name, pieces: res.part.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
+    info.push({ text: `Wall plate: ${n}-gang ${s.plateSize}, ${P.w.toFixed(1)} × ${P.h.toFixed(1)} mm, for the usual plate screws. It prints face down.`, kind: 'ok' });
+  } else {
+    const key = JSON.stringify([s.gangs.map((g) => g.kind), s.plateSize]);
+    if (!cache.has(key)) {
+      cache.clear();
+      const res = buildPlate(wasm, s.gangs.map((g) => ({ kind: g.kind, label: null, labelPos: 'below', covered: null })), { ...PLATE_DEFAULTS, size: s.plateSize, depth: STOCK_PLATE_DEPTH, face: 2.4 });
+      cache.set(key, { ...res.part, offset: [0, 0, 0] });
+    }
+    stockPlate = cache.get(key);
+  }
+  if (pins) {
+    info.push({ text: 'Screws: the plate’s two #6-32 screws go through the lock too, so use screws about 1/8 in (3 mm) longer than the plate’s own. 1/2 in usually works.', kind: 'ok' });
+  }
+  const anyLabel = out.some((p) => p.pieces.some((q) => q.filament === 2));
+  if (anyLabel) info.push({ text: 'Each label is its own part named Label, set to filament 2. If your slicer doesn’t pick that up, set the Label part’s filament by hand.', kind: 'ok' });
+  if (!out.length) info.push({ text: 'Nothing to print yet: add a lock to a switch, or print a wall plate.', kind: 'wip' });
+  return {
+    parts,
+    stockPlate,
+    switches: s.gangs.map((g, i) => ({ x: xs[i], kind: g.kind })),
+    plateW: P.w,
+    plateH: P.h,
+    depth,
+    info,
+    out,
+  };
+}

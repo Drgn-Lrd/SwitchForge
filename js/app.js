@@ -1,0 +1,370 @@
+/**
+ * SwitchForge page: the choices on the left and right, the preview in the middle,
+ * and Save 3MF. All geometry comes from model.js.
+ */
+import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
+import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
+import { FONTS, loadFonts } from './label.js';
+import { ICON_GROUPS, getIcon, isBuiltIn, loadAllIcons, allLoaded, searchIcons, iconTokens } from './icons.js';
+import { DEFAULT_SETTINGS, newGang, buildAll, BED } from './model.js';
+import { layoutOnBed, write3mf } from './export3mf.js';
+import { Viewer } from './viewer.js';
+
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+const STORE = 'switchforge-settings-v1';
+
+/** @type {import('./model.js').Settings} */
+let S = structuredClone(DEFAULT_SETTINGS);
+try {
+  const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
+  if (saved && Array.isArray(saved.gangs) && saved.gangs.length) S = { ...S, ...saved, toggle: { ...S.toggle, ...saved.toggle }, decora: { ...S.decora, ...saved.decora }, plate: { ...S.plate, ...saved.plate } };
+} catch { /* start fresh */ }
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch { /* private mode */ } };
+
+/** @type {any} */
+let wasm = null;
+let last = /** @type {ReturnType<typeof buildAll> | null} */ (null);
+const plateCache = new Map();
+const viewer = new Viewer($('viewport'));
+
+// ---------- sliders bound to settings
+/** @type {[string, string, string, (v: number) => string][]} id, settings path, output id, format */
+const SLIDERS = [
+  ['letter', 'letter', 'o-letter', (v) => `${v} mm`],
+  ['depth', 'depth', 'o-depth', (v) => `${v.toFixed(1)} mm`],
+  ['iconw', 'iconWeight', 'o-iconw', (v) => v.toFixed(1)],
+  ['thicken', 'thicken', 'o-thicken', (v) => (v ? `${v.toFixed(2)} mm` : 'off')],
+  ['t-arm', 'toggle.armHeight', 'o-t-arm', (v) => `${v} mm`],
+  ['t-ww', 'toggle.windowW', 'o-t-ww', (v) => `${v} mm`],
+  ['t-wh', 'toggle.windowH', 'o-t-wh', (v) => `${v} mm`],
+  ['t-aw', 'toggle.armW', 'o-t-aw', (v) => `${v} mm`],
+  ['t-reach', 'toggle.reach', 'o-t-reach', (v) => `${v} mm`],
+  ['d-arm', 'decora.armHeight', 'o-d-arm', (v) => `${v} mm`],
+  ['d-reach', 'decora.reach', 'o-d-reach', (v) => `${v} mm`],
+  ['pin-base', 'pinBase', 'o-pin-base', (v) => `${v.toFixed(2)} mm`],
+  ['pin-arm', 'pinArm', 'o-pin-arm', (v) => `${v.toFixed(2)} mm`],
+  ['catch', 'catchH', 'o-catch', (v) => (v ? `${v.toFixed(1)} mm` : 'off')],
+  ['strap', 'strapT', 'o-strap', (v) => `${v.toFixed(1)} mm`],
+  ['p-depth', 'plate.depth', 'o-p-depth', (v) => `${v} mm`],
+  ['p-face', 'plate.face', 'o-p-face', (v) => `${v.toFixed(1)} mm`],
+];
+/** @param {string} path */
+const getPath = (path) => path.split('.').reduce((o, k) => /** @type {any} */ (o)[k], /** @type {any} */ (S));
+/** @param {string} path @param {any} v */
+const setPath = (path, v) => {
+  const keys = path.split('.');
+  const lastKey = /** @type {string} */ (keys.pop());
+  keys.reduce((o, k) => o[k], /** @type {any} */ (S))[lastKey] = v;
+};
+for (const [id, path, outId, fmt] of SLIDERS) {
+  const el = /** @type {HTMLInputElement} */ ($(id));
+  el.value = String(getPath(path));
+  $(outId).textContent = fmt(Number(el.value));
+  el.addEventListener('input', () => {
+    setPath(path, Number(el.value));
+    $(outId).textContent = fmt(Number(el.value));
+    schedule();
+  });
+}
+const fontSel = /** @type {HTMLSelectElement} */ ($('font'));
+for (const f of FONTS) fontSel.add(new Option(f.name, f.id));
+fontSel.value = S.font;
+fontSel.onchange = () => { S.font = fontSel.value; schedule(); };
+const modeSel = /** @type {HTMLSelectElement} */ ($('label-mode'));
+modeSel.value = S.labelMode;
+modeSel.onchange = () => { S.labelMode = /** @type {any} */ (modeSel.value); schedule(); };
+const gangSel = /** @type {HTMLSelectElement} */ ($('gangs'));
+gangSel.value = String(S.gangs.length);
+gangSel.onchange = () => {
+  const n = Number(gangSel.value);
+  while (S.gangs.length < n) S.gangs.push(newGang('toggle'));
+  S.gangs.length = n;
+  renderGangs();
+  schedule();
+};
+const sizeSel = /** @type {HTMLSelectElement} */ ($('plate-size'));
+sizeSel.value = S.plateSize;
+sizeSel.onchange = () => { S.plateSize = /** @type {any} */ (sizeSel.value); schedule(); };
+const printPlate = /** @type {HTMLInputElement} */ ($('print-plate'));
+printPlate.checked = S.printPlate;
+printPlate.onchange = () => { S.printPlate = printPlate.checked; renderGangs(); schedule(); };
+
+// ---------- the switch cards
+/** @type {HTMLTextAreaElement | null} */
+let iconTarget = null;
+
+/** @param {string} label @param {string} value @param {(v: string) => void} set @param {string} [placeholder] */
+function textField(label, value, set, placeholder = '') {
+  const wrap = document.createElement('label');
+  wrap.append(label);
+  const row = document.createElement('div');
+  row.className = 'text-row';
+  const ta = document.createElement('textarea');
+  ta.className = 'mk-input';
+  ta.rows = 1;
+  ta.value = value;
+  ta.placeholder = placeholder;
+  ta.addEventListener('input', () => { set(ta.value); schedule(); });
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mk-btn';
+  btn.textContent = 'Icons';
+  btn.onclick = () => openIcons(ta);
+  row.append(ta, btn);
+  wrap.append(row);
+  return wrap;
+}
+
+/** @param {string} label @param {[string, string][]} opts @param {string} value @param {(v: string) => void} set */
+function selectField(label, opts, value, set) {
+  const wrap = document.createElement('label');
+  wrap.append(label);
+  const sel = document.createElement('select');
+  sel.className = 'mk-input';
+  for (const [v, t] of opts) sel.add(new Option(t, v));
+  sel.value = value;
+  sel.onchange = () => { set(sel.value); renderGangs(); schedule(); };
+  wrap.append(sel);
+  return wrap;
+}
+
+function renderGangs() {
+  const list = $('gang-list');
+  list.textContent = '';
+  S.gangs.forEach((g, i) => {
+    const card = document.createElement('div');
+    card.className = 'item';
+    const head = document.createElement('div');
+    head.className = 'item-head';
+    head.textContent = S.gangs.length > 1 ? `Gang ${i + 1}` : 'The switch';
+    card.append(head);
+    card.append(selectField('Switch', [['toggle', 'Toggle'], ['decora', 'Decora rocker'], ['blank', 'Blank (no switch)']], g.kind, (v) => {
+      const kind = /** @type {'toggle'|'decora'|'blank'} */ (v);
+      if (kind !== g.kind && (g.armText === newGang(g.kind).armText)) g.armText = newGang(kind).armText;
+      g.kind = kind;
+      if (kind === 'blank') g.lock = false;
+      if (kind === 'toggle' && g.hinge === 'top') g.hinge = 'left';
+    }));
+    if (g.kind !== 'blank') {
+      const lock = document.createElement('label');
+      lock.className = 'check';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = g.lock;
+      cb.onchange = () => { g.lock = cb.checked; renderGangs(); schedule(); };
+      lock.append(cb, ' Lock cover');
+      card.append(lock);
+      if (g.lock) {
+        const hinges = /** @type {[string, string][]} */ ([['left', 'Hinge on the left'], ['right', 'Hinge on the right']]);
+        if (g.kind === 'decora') hinges.push(['top', 'Hinge on top (lid flips up)']);
+        card.append(selectField('Hinge', hinges, g.hinge, (v) => { g.hinge = /** @type {any} */ (v); }));
+        card.append(textField(g.kind === 'decora' ? 'Label on the lid' : 'Label on the arm', g.armText, (v) => { g.armText = v; }, 'Ring 📹'));
+        if (g.kind === 'toggle') {
+          card.append(selectField('Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']], g.panel, (v) => { g.panel = /** @type {any} */ (v); }));
+          if (g.panel !== 'none') card.append(textField('Panel label', g.panelText, (v) => { g.panelText = v; }, 'Same as the arm'));
+        }
+      }
+    }
+    if (S.printPlate) {
+      card.append(textField('Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : ''));
+      if (g.kind !== 'blank') card.append(selectField('Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']], g.platePos, (v) => { g.platePos = /** @type {any} */ (v); }));
+    }
+    list.append(card);
+  });
+  $('plate-settings').hidden = !S.printPlate;
+}
+
+// ---------- icon picker
+/** @param {string} name */
+function iconSvg(name) {
+  const nodes = getIcon(name);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  for (const [tag, attrs] of nodes ?? []) {
+    const el = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    svg.append(el);
+  }
+  return svg;
+}
+/** @param {string} name */
+function iconButton(name) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'icon-btn';
+  b.title = `{${name}}`;
+  const label = document.createElement('span');
+  label.textContent = name.replace(/-/g, ' ');
+  b.append(iconSvg(name), label);
+  b.onclick = () => insertIcon(name);
+  return b;
+}
+function showIconGroups() {
+  const grid = $('icon-grid');
+  grid.textContent = '';
+  for (const g of ICON_GROUPS) {
+    const h = document.createElement('h3');
+    h.textContent = g.name;
+    grid.append(h);
+    for (const n of g.icons) grid.append(iconButton(n));
+  }
+}
+/** @param {HTMLTextAreaElement} ta */
+function openIcons(ta) {
+  iconTarget = ta;
+  const search = /** @type {HTMLInputElement} */ ($('icon-search'));
+  search.value = '';
+  showIconGroups();
+  /** @type {HTMLDialogElement} */ ($('icon-dialog')).showModal();
+  search.focus();
+}
+/** @param {string} name */
+function insertIcon(name) {
+  const ta = iconTarget;
+  /** @type {HTMLDialogElement} */ ($('icon-dialog')).close();
+  if (!ta) return;
+  const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+  const before = ta.value.slice(0, a), after = ta.value.slice(b);
+  const tok = (before && !/\s$/.test(before) ? ' ' : '') + `{${name}}`;
+  ta.value = before + tok + after;
+  ta.dispatchEvent(new Event('input'));
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = (before + tok).length;
+}
+let searchTimer = 0;
+$('icon-search').addEventListener('input', () => {
+  clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(async () => {
+    const q = /** @type {HTMLInputElement} */ ($('icon-search')).value.trim();
+    if (!q) { showIconGroups(); return; }
+    const grid = $('icon-grid');
+    if (!allLoaded()) {
+      grid.textContent = 'Loading the full icon list…';
+      try { await loadAllIcons(); } catch (e) { grid.textContent = e instanceof Error ? e.message : String(e); return; }
+    }
+    const hits = searchIcons(q);
+    grid.textContent = '';
+    if (!hits.length) grid.textContent = 'No icons match. Try a shorter word.';
+    for (const n of hits) grid.append(iconButton(n));
+  }, 180);
+});
+
+// ---------- views
+const setPressed = (/** @type {string} */ id, /** @type {boolean} */ on) => $(id).setAttribute('aria-pressed', String(on));
+$('v-wall').onclick = () => { viewer.setMode('wall'); setPressed('v-wall', true); setPressed('v-bed', false); $('open-bar').hidden = false; };
+$('v-bed').onclick = () => { viewer.setMode('bed'); setPressed('v-wall', false); setPressed('v-bed', true); $('open-bar').hidden = true; };
+$('v-frame').onclick = () => viewer.frame();
+const openEl = /** @type {HTMLInputElement} */ ($('open'));
+openEl.addEventListener('input', () => viewer.setOpen(Number(openEl.value) / 100));
+for (const [id, key] of /** @type {[string, 'body'|'label'][]} */ ([['col-body', 'body'], ['col-label', 'label']])) {
+  const el = /** @type {HTMLInputElement} */ ($(id));
+  el.addEventListener('input', () => { viewer.colors[key] = el.value; if (last) showLast(); });
+}
+
+// ---------- theme
+const themeBtn = $('btn-theme');
+function applyTheme() {
+  let t = null;
+  try { t = localStorage.getItem('drgn-theme'); } catch { /* none */ }
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  else delete document.documentElement.dataset.theme;
+  themeBtn.textContent = 'Theme: ' + (t || 'system');
+  viewer.applyTheme();
+}
+themeBtn.onclick = () => {
+  const order = ['', 'dark', 'light'];
+  let cur = '';
+  try { cur = localStorage.getItem('drgn-theme') || ''; } catch { /* none */ }
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  try { if (next) localStorage.setItem('drgn-theme', next); else localStorage.removeItem('drgn-theme'); } catch { /* none */ }
+  applyTheme();
+};
+
+// ---------- building
+let timer = 0;
+function schedule() {
+  save();
+  clearTimeout(timer);
+  timer = window.setTimeout(rebuild, 160);
+}
+
+async function rebuild() {
+  if (!wasm) return;
+  // icons from the full set that aren't loaded yet
+  const tokens = S.gangs.flatMap((g) => [g.armText, g.panelText, g.plateText].flatMap((t) => iconTokens(t || '')));
+  if (tokens.some((t) => !isBuiltIn(t)) && !allLoaded()) {
+    try { await loadAllIcons(); } catch { /* the label will say the icon is unknown */ }
+  }
+  const t0 = performance.now();
+  try {
+    last = buildAll(wasm, S, plateCache);
+  } catch (e) {
+    $('status').textContent = 'Could not build: ' + (e instanceof Error ? e.message : String(e));
+    return;
+  }
+  showLast();
+  const res = $('result');
+  res.textContent = '';
+  for (const i of last.info) {
+    const li = document.createElement('li');
+    li.className = i.kind;
+    li.textContent = i.text;
+    res.append(li);
+  }
+  /** @type {HTMLButtonElement} */ ($('btn-export')).disabled = !last.out.length;
+  $('status').textContent = `Built in ${Math.round(performance.now() - t0)} ms`;
+}
+
+function showLast() {
+  if (!last) return;
+  const laid = layoutOnBed(last.out, { bedX: BED.x, bedY: BED.y });
+  viewer.show({
+    plateW: last.plateW,
+    plateH: last.plateH,
+    depth: last.depth,
+    switches: last.switches,
+    parts: last.parts,
+    stockPlate: last.stockPlate,
+    bed: { parts: laid.parts, x: BED.x, y: BED.y },
+  });
+}
+
+$('btn-export').onclick = async () => {
+  if (!last || !last.out.length) return;
+  const base = S.gangs.map((g) => (g.kind === 'decora' ? 'decora' : g.kind)).join('-');
+  const laid = layoutOnBed(last.out, { bedX: BED.x, bedY: BED.y });
+  if (laid.fits) {
+    const r = await saveBlob(write3mf(laid.parts, 'SwitchForge ' + base).blob, `switchforge-${base}.3mf`);
+    $('status').textContent = r.message;
+    return;
+  }
+  // too much for one bed: the plate on its own, the locks together
+  const plate = last.out.filter((p) => /wall plate/.test(p.name));
+  const locks = last.out.filter((p) => !/wall plate/.test(p.name));
+  for (const [list, name] of /** @type {[typeof last.out, string][]} */ ([[plate, 'plate'], [locks, 'locks']])) {
+    if (!list.length) continue;
+    const l = layoutOnBed(list, { bedX: BED.x, bedY: BED.y });
+    const r = await saveBlob(write3mf(l.parts, `SwitchForge ${base} ${name}`).blob, `switchforge-${base}-${name}.3mf`);
+    $('status').textContent = r.message;
+  }
+};
+
+// ---------- start
+renderGangs();
+applyTheme();
+$('busy').hidden = false;
+Promise.all([loadManifold(), loadFonts()])
+  .then(([w]) => {
+    wasm = w;
+    $('busy').hidden = true;
+    rebuild();
+  })
+  .catch((e) => {
+    $('busy-text').textContent = 'Something did not load: ' + (e instanceof Error ? e.message : String(e));
+  });

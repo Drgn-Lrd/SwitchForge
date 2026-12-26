@@ -1,0 +1,75 @@
+# SwitchForge
+
+SwitchForge makes 3D-printable light switch locks and labels. Pick the switch (toggle or Decora rocker), type a label
+with text, your phone's emoji or a built-in icon, and save a two-color 3MF for your slicer. It's meant for switches
+that should stay put, like the one that powers a doorbell camera or smart bulbs, and the label says why.
+It runs entirely in your browser: nothing is uploaded.
+
+## What it makes
+
+- **Toggle lock cover:** goes over the wall plate you have and is held by the plate's own two screws (a little longer
+  ones). A raised frame stands around the toggle, and an arm on a hinge flips over it. The arm crosses in front of the
+  lever's pivot, so the lever stays up or down, whichever way it was set. The arm swings aside to free it.
+- **Decora lock cover:** the same idea for rocker switches, with a lid that covers the whole rocker. The hinge can go on
+  the left, the right or the top (the lid then flips up), which helps on multi-gang plates.
+- **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.
+- **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora or blank, in standard, midway or jumbo size,
+  with a label for each gang. It prints face down, so the labels are the first layers on the bed.
+
+Lock covers use the wall plate's two standard screw holes (2-3/8 in apart for toggle, 3-13/16 in for Decora), so they
+line up with every switch box.
+
+## Labels
+
+- **Text** in one of four bundled fonts: Atkinson Hyperlegible Bold, Roboto Condensed Bold (narrow), Allerta Stencil
+  and Black Ops One. Two or three lines are fine.
+- **Emoji** from any keyboard. They're drawn with Noto Emoji, a one-color outline emoji font, so a color emoji like 📹
+  becomes clean line art that prints, the same on every computer and phone.
+- **Icons:** about 80 picked for switches (cameras, a doorbell camera, bulbs and a smart bulb, lamps, hubs, power,
+  locks, warnings, rooms), and a search through the full Lucide set of about 2,500. In the text an icon shows as
+  `{webcam}`.
+- **Two colors:** each label is its own part, named Label, set to filament 2 in the 3MF, inlaid flush with the face.
+  The arm, lid and printed plate print face down, so their labels are on the bed. Or choose **Cut in** for one color.
+
+## The hinge
+
+The hinge pin is a piece of 1.75 mm filament, cut to the length the page shows (22 mm for a toggle lock, 50 mm for a
+Decora lid). The frame's knuckles hold the pin (1.95 mm hole) and the arm turns on it (2.05 mm), both teardrop shaped
+so they print without supports. A small snap bump keeps the arm shut. Every size is a slider.
+
+## Printing
+
+- The lock base prints strap side down; the arm or lid prints face down; the plate prints face down. No supports.
+- The 3MF is laid out for a 270 mm bed (Snapmaker U1). Snapmaker Orca, OrcaSlicer and Bambu Studio read the label's
+  filament from the file; if a slicer doesn't, set the Label part's filament by hand.
+- Screws: the plate's #6-32 screws go through the lock's strap as well, so use screws about 1/8 in (3 mm) longer than
+  the plate's own. 1/2 in usually works.
+
+## How it's built
+
+Static files, no build step, no install. It loads [mesh-kit](https://github.com/Drgn-Lrd/mesh-kit) v0.7.1 (Manifold,
+three.js, 3MF zip) from the shared site at `../mesh-kit/`, along with the Drgn_Lrd tools menu and colors.
+
+To work on it locally, clone mesh-kit beside it and serve the folder that holds both:
+
+```
+some-folder/
+  mesh-kit/
+  SwitchForge/
+```
+
+Tests run in Node: `node tests/run.mjs`. Label tests need `@napi-rs/canvas` (install it in this folder, or point
+`SWITCHFORGE_CANVAS` at a folder whose `node_modules` has it); without it they're skipped.
+
+## Plan
+
+1. Toggle and Decora lock covers, labels with text, emoji and icons, printed plates, two-color 3MF (done)
+2. A hinge and snap fit test print, and printed fits tuned from it
+3. More switch styles (paddle and smart-switch remotes), and share links for a setup
+
+## Credits and licenses
+
+SwitchForge is GPL-3.0 (see LICENSE). Bundled fonts are under the SIL Open Font License (Atkinson Hyperlegible,
+Allerta Stencil, Black Ops One, Noto Emoji) and the Apache License 2.0 (Roboto Condensed); see `fonts/LICENSES.md`.
+Icons are from [Lucide](https://lucide.dev) (ISC, see `icons/LICENSE`); `doorbell-camera` and `smart-bulb` were drawn
+for SwitchForge.

@@ -1,0 +1,52 @@
+/**
+ * Standard US wall plate and switch sizes (NEMA WD 6), in millimeters.
+ * Wall coordinates everywhere: X to the right, Y up, Z out of the wall, with
+ * the middle of the first gang's switch at X = 0, Y = 0.
+ */
+export const IN = 25.4;
+
+/** Distance between the centers of two gangs on a multi-gang plate (1-13/16 in). */
+export const GANG = 1.8125 * IN;
+
+/** Wall plate outlines for one gang; each extra gang adds GANG to the width. */
+export const PLATE_SIZES = {
+  standard: { name: 'Standard', w: 2.75 * IN, h: 4.5 * IN },
+  midway: { name: 'Midway (oversize)', w: 3.13 * IN, h: 4.88 * IN },
+  jumbo: { name: 'Jumbo', w: 3.5 * IN, h: 5.5 * IN },
+};
+
+/** Switch types: plate screw spacing and the plate's opening. */
+export const SWITCHES = {
+  toggle: {
+    name: 'Toggle',
+    screwGap: 2.375 * IN, // 60.33 mm between the two plate screws
+    opening: { w: 0.406 * IN, h: 0.938 * IN }, // 10.3 x 23.8
+  },
+  decora: {
+    name: 'Decora rocker',
+    screwGap: 3.8125 * IN, // 96.84 mm
+    opening: { w: 1.312 * IN, h: 2.625 * IN }, // 33.3 x 66.7
+  },
+  blank: {
+    name: 'Blank',
+    screwGap: 2.375 * IN, // blank plates use the toggle screw spacing
+    opening: null,
+  },
+};
+
+/** Wall plate screw: #6-32 oval head. */
+export const SCREW = { hole: 3.6, head: 7.0 };
+
+/** How far a stock wall plate's face stands off the wall, for the preview. */
+export const STOCK_PLATE_DEPTH = 5.5;
+
+/** @param {number} n gangs @param {keyof typeof PLATE_SIZES} size */
+export function plateSize(n, size) {
+  const s = PLATE_SIZES[size] ?? PLATE_SIZES.standard;
+  return { w: s.w + (n - 1) * GANG, h: s.h };
+}
+
+/** X of each gang's center, with the plate centered on X = 0. @param {number} n */
+export function gangCenters(n) {
+  return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * GANG);
+}
