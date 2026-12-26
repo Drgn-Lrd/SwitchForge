@@ -133,17 +133,18 @@ for (const kind of /** @type {('toggle'|'decora')[]} */ (['toggle', 'decora'])) 
       for (const mount of /** @type {('cover'|'plate')[]} */ (['cover', 'plate'])) {
         const panel = /** @type {'none'|'both'} */ (kind === 'toggle' && mount === 'cover' && cover === 'arm' && hinge === 'left' ? 'both' : 'none');
         combos.push({ kind, hinge, cover, mount, panel });
+        combos.push({ kind, hinge, cover, mount, panel: 'none', latchStyle: 'pegs' });
         if (kind === 'toggle' && cover === 'arm') combos.push({ kind, hinge, cover, mount, panel: 'none', armHeight: 3.5 }, { kind, hinge, cover, mount, panel: 'none', armHeight: 9 });
       }
     }
   }
 }
 for (const c of combos) {
-  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}${/** @type {any} */ (c).armHeight ? `, arm at ${/** @type {any} */ (c).armHeight} mm` : ''}`, () => {
-    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: /** @type {any} */ (c).armHeight ?? (c.kind === 'toggle' && c.cover === 'full' ? 10 : LOCK_DEFAULTS[c.kind].armHeight) };
+  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}${/** @type {any} */ (c).armHeight ? `, arm at ${/** @type {any} */ (c).armHeight} mm` : ''}${/** @type {any} */ (c).latchStyle ? ', line-up pegs' : ''}`, () => {
+    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: /** @type {any} */ (c).armHeight ?? (c.kind === 'toggle' && c.cover === 'full' ? 10 : LOCK_DEFAULTS[c.kind].armHeight), latchStyle: /** @type {any} */ (c).latchStyle ?? 'hook' };
     const L = lockLayout(o);
     const r = buildLock(wasm, o, { arm: spec(c.kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring {cctv}'), panel: spec('Ring') });
-    assert(!r.notes.length, r.notes.join(' '));
+    assert(!r.notes.filter((n) => !/hook's finger/.test(n)).length, r.notes.join(' '));
     const base = r.parts[0], arm = r.parts[1];
     const B = base.pieces[0].wall, A = arm.pieces[0].wall;
     for (const p of [...base.pieces, ...arm.pieces]) {
@@ -168,16 +169,19 @@ for (const c of combos) {
     const at45 = meshBounds(turnAbout(A, h.point, h.dir, 45));
     assert(at45.max[2] > meshBounds(A).max[2] + 3, 'the arm should swing out from the wall');
     // the latch: a finger hangs below the arm, close to the plate, and its hook sits under the nub
-    // the latch: nubs on the frame's top at the free end, and a dip in the arm over each one
-    for (const ny of L.latch.ys) {
+    // the latch: a hook on a finger under the tab, or pegs on the frame's top with a hole in the arm over each one
+    if (L.latch.kind === 'hook') assert(meshBounds(A).min[2] < L.latch.hookTop + 0.01 && meshBounds(A).min[2] > 0.2, `latch finger reaches ${meshBounds(A).min[2].toFixed(2)}`);
+    else for (const ny of L.latch.ys) {
       const [bx, by] = rot2(L.latch.bx, ny, L.turn);
-      const probe = wasm.Manifold.cube([0.6, 0.6, L.latch.g - 0.1]).translate([bx - 0.3, by - 0.3, o.armHeight + 0.03]);
+      const probe = wasm.Manifold.cube([0.6, 0.6, 1.0]).translate([bx - 0.3, by - 0.3, o.armHeight + 0.05]);
       const SA = solid(A), SB = solid(B);
       const ia = SA.intersect(probe), ib = SB.intersect(probe);
-      assert(ib.volume() > 0.01, 'no latch nub on the frame');
-      assert(ia.volume() < 0.001, 'no dip in the arm for the nub');
+      assert(ib.volume() > 0.01, 'no line-up peg on the frame');
+      assert(ia.volume() < 0.001, 'no hole in the arm for the peg');
       for (const m of [SA, SB, ia, ib, probe]) m.delete();
     }
+    // the strap is as wide on the free side as on the hinge side
+    if (c.mount === 'cover') assert(Math.abs(L.strap[0] + L.strap[2]) < 0.01, `strap runs ${L.strap[0].toFixed(1)} to ${L.strap[2].toFixed(1)}`);
     // a half lid leaves the other half of the rocker uncovered
     if (c.kind === 'decora' && c.cover !== 'full') {
       const other = c.cover === 'bottom' ? [-10, 8, 20, 30] : [-10, -30, 20, -8];
@@ -242,9 +246,11 @@ await test('two Decora locks fit side by side with the hinges facing out', () =>
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('decora'), newGang('decora')];
   s.gangs.forEach((g) => { g.armText = ''; });
+  s.gangs[0].hinge = 'left';
   s.gangs[1].hinge = 'right';
   const r = buildAll(wasm, s);
   assert(!r.info.some((i) => /run into/.test(i.text)), r.info.map((i) => i.text).join(' | '));
+  s.gangs[0].hinge = 'right';
   s.gangs[1].hinge = 'left';
   const r2 = buildAll(wasm, s);
   assert(r2.info.some((i) => /run into/.test(i.text)), 'a latch running into the next hinge should be reported');

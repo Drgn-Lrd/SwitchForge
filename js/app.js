@@ -83,6 +83,9 @@ const fontSel = /** @type {HTMLSelectElement} */ ($('font'));
 for (const f of FONTS) fontSel.add(new Option(f.name, f.id));
 fontSel.value = S.font;
 fontSel.onchange = () => { S.font = fontSel.value; schedule(); };
+const latchSel = /** @type {HTMLSelectElement} */ ($('latch-style'));
+latchSel.value = S.latchStyle;
+latchSel.onchange = () => { S.latchStyle = /** @type {any} */ (latchSel.value); schedule(); };
 const modeSel = /** @type {HTMLSelectElement} */ ($('label-mode'));
 modeSel.value = S.labelMode;
 modeSel.onchange = () => { S.labelMode = /** @type {any} */ (modeSel.value); schedule(); };
@@ -222,7 +225,7 @@ function renderGangs() {
           p.textContent = 'Cover the half that sticks out when the switch is set the way you want to keep it. Pressing that half is what would flip it.';
           card.append(p);
         }
-        card.append(selectField('Hinge', [['left', 'Hinge on the left'], ['right', 'Hinge on the right']], g.hinge, (v) => { g.hinge = /** @type {any} */ (v); }));
+        card.append(selectField('Hinge', [['right', 'Hinge on the right'], ['left', 'Hinge on the left']], g.hinge, (v) => { g.hinge = /** @type {any} */ (v); }));
         const bar = g.kind === 'decora' || g.cover === 'full' ? 'lid' : 'arm';
         if (S.printPlate) {
           card.append(selectField('Label goes', [['lock', `On the lock’s ${bar}`], ['plate', 'On the plate']], g.labelOn, (v) => { g.labelOn = /** @type {any} */ (v); }));

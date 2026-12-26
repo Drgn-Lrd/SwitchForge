@@ -3,7 +3,7 @@
  * printed plate, the preview scene and the parts for the 3MF. No page code here,
  * so the tests and the test-print maker use it too.
  */
-import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE } from './dims.js';
+import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE, GANG } from './dims.js';
 import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from './plate.js';
 import { buildTags, TAG_DEFAULTS } from './tags.js';
@@ -38,7 +38,7 @@ export const LABEL_PICKS = ['Ring {cctv}', 'Hue {smart-bulb}', 'Internet {house-
 /** @returns {GangChoice} */
 export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ ('toggle')) {
   return {
-    kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'left', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
+    kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'right', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
     plateText: '', labelOn: 'lock', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
     tags: 'joined', tagHold: 'ring', tagTop: 'Internet {house-wifi}', tagBottom: '', portLabelStyle: 'beside',
   };
@@ -74,6 +74,7 @@ export const DEFAULT_SETTINGS = {
   pinBase: 1.95,
   pinArm: 2.05,
   latch: 0.5,
+  latchStyle: /** @type {'hook'|'pegs'} */ ('hook'),
   rev: 3, // settings saved before rev 3 had the toggle arm higher than the lever's tip
   strapT: 2.4,
   plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
@@ -97,10 +98,12 @@ export function lockOptions(s, g) {
     armHeight: kind === 'toggle' ? (cover === 'full' ? s.toggle.fullHeight : s.toggle.armHeight) : s.decora.armHeight,
     coverFrac: s.decora.coverFrac,
     cover,
-    hinge: g.hinge === 'right' ? 'right' : 'left',
+    hinge: g.hinge === 'left' ? 'left' : 'right',
+    maxHalf: s.gangs.length > 1 ? GANG / 2 - 0.2 : Infinity,
     pinBase: s.pinBase,
     pinArm: s.pinArm,
     latch: s.latch,
+    latchStyle: s.latchStyle,
     strapT: s.strapT,
     panel: kind === 'toggle' && !s.printPlate ? g.panel : 'none',
     mount: s.printPlate ? 'plate' : 'cover',
@@ -148,6 +151,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   const room = [];
   /** @type {Set<string>} */
   const latchKinds = new Set();
+  let shallow = false;
   let pins = 0;
   s.gangs.forEach((g, i) => {
     covered.push(null);
@@ -175,6 +179,7 @@ export function buildAll(wasm, s, cache = new Map()) {
     const L = res.layout;
     covered[i] = [L.strap[1], L.strap[3]];
     if (L.latch) latchKinds.add(L.latch.kind);
+    if (L.latch?.shallow) shallow = true;
     if (onLock && g.armText.trim()) room.push(L.armArea[3] - L.armArea[1]);
     for (const p of L.panels) if ((g.panelText || g.armText).trim()) room.push(p.box[3] - p.box[1] - 2.5);
     strapBoxes.push({ i, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX) });
@@ -232,7 +237,9 @@ export function buildAll(wasm, s, cache = new Map()) {
     }
     stockPlate = cache.get(key);
   }
-  if (latchKinds.size) info.push({ text: `Two small nubs on the frame click into dips under the ${pins > 1 ? 'arms and lids' : s.gangs.some((g) => g.lock && (g.kind === 'decora' || g.cover === 'full')) ? 'lid' : 'arm'} and hold ${pins > 1 ? 'them' : 'it'} shut. Lift the tab to open.`, kind: 'ok' });
+  const lidWord = `${pins > 1 ? 'arms and lids' : s.gangs.some((g) => g.lock && (g.kind === 'decora' || g.cover === 'full')) ? 'lid' : 'arm'}`;
+  if (latchKinds.has('hook')) info.push({ text: `A hook on a springy finger under the tab snaps under a nub on the frame's side and holds the ${lidWord} shut. Pull the tab out a little to open.${shallow ? ' On a low arm the finger is short, so its hook is made shallower to let it bend.' : ''}`, kind: 'ok' });
+  if (latchKinds.has('pegs')) info.push({ text: `Two line-up pegs on the frame fit holes under the ${lidWord} and keep ${pins > 1 ? 'them' : 'it'} centered. There's no latch, so ${pins > 1 ? 'they rest' : 'it rests'} closed.`, kind: 'ok' });
   if (pins && !s.printPlate) {
     info.push({ text: 'Screws: the plate’s two #6-32 screws go through the lock too, so use screws about 1/8 in (3 mm) longer than the plate’s own. 1/2 in usually works.', kind: 'ok' });
   }
