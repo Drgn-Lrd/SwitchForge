@@ -3,13 +3,16 @@
  * printed plate, the preview scene and the parts for the 3MF. No page code here,
  * so the tests and the test-print maker use it too.
  */
-import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES } from './dims.js';
+import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE } from './dims.js';
 import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
 import { buildPlate, PLATE_DEFAULTS } from './plate.js';
 
 /**
  * @typedef {object} GangChoice
- * @property {'toggle'|'decora'|'blank'} kind
+ * @property {'toggle'|'decora'|'blank'|'keystone'} kind
+ * @property {number} ports keystone ports: 1, 2, 3, 4 or 6
+ * @property {string[]} portTexts a label for each keystone port
+ * @property {'right'|'left'} portSide where a single column's port labels go
  * @property {boolean} lock
  * @property {'left'|'right'|'top'} hinge
  * @property {string} armText label on the arm or lid
@@ -22,8 +25,20 @@ import { buildPlate, PLATE_DEFAULTS } from './plate.js';
 export const BED = { x: 270, y: 270 }; // Snapmaker U1
 
 /** @returns {GangChoice} */
-export function newGang(kind = /** @type {'toggle'|'decora'|'blank'} */ ('toggle')) {
-  return { kind, lock: kind !== 'blank', hinge: 'left', armText: kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring 📹', panel: 'none', panelText: '', plateText: '', platePos: 'below' };
+export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ ('toggle')) {
+  return {
+    kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'left', armText: kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring 📹', panel: 'none', panelText: '',
+    plateText: '', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
+  };
+}
+
+/** Fill in fields that settings saved by an older version don't have. @param {any} g @returns {GangChoice} */
+export function upgradeGang(g) {
+  const d = newGang(g?.kind ?? 'toggle');
+  const out = { ...d, ...g };
+  if (!Array.isArray(out.portTexts)) out.portTexts = d.portTexts;
+  while (out.portTexts.length < 6) out.portTexts.push('');
+  return out;
 }
 
 export const DEFAULT_SETTINGS = {
@@ -42,7 +57,7 @@ export const DEFAULT_SETTINGS = {
   pinArm: 2.05,
   catchH: 0.5,
   strapT: 2.4,
-  plate: { depth: 5.5, face: 2.6 },
+  plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
 };
 /** @typedef {typeof DEFAULT_SETTINGS} Settings */
 
@@ -100,7 +115,8 @@ export function buildAll(wasm, s, cache = new Map()) {
   let pins = 0;
   s.gangs.forEach((g, i) => {
     covered.push(null);
-    if (g.kind === 'blank' || !g.lock) return;
+    if (g.kind === 'keystone' && !s.printPlate) info.push({ text: `${tag(i)}Keystone ports print as part of a wall plate; tick Print a new wall plate to make one.`, kind: 'wip' });
+    if (g.kind === 'blank' || g.kind === 'keystone' || !g.lock) return;
     const o = lockOptions(s, g);
     const res = buildLock(wasm, o, { arm: labelSpec(s, g.armText), panel: labelSpec(s, g.panelText) });
     for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
@@ -130,19 +146,20 @@ export function buildAll(wasm, s, cache = new Map()) {
   }
   /** @type {import('./viewer.js').ViewPart | null} */
   let stockPlate = null;
-  const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face };
+  const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit };
   if (s.printPlate) {
-    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, g.plateText), labelPos: g.platePos, covered: covered[i] }));
+    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, g.plateText), labelPos: g.platePos, covered: covered[i], ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [] }));
     const res = buildPlate(wasm, gangs, plateOpts);
     for (const note of res.notes) info.push({ text: note, kind: 'warn' });
     parts.push({ ...res.part, offset: [0, 0, 0] });
     out.push({ name: res.part.name, pieces: res.part.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
     info.push({ text: `Wall plate: ${n}-gang ${s.plateSize}, ${P.w.toFixed(1)} × ${P.h.toFixed(1)} mm, for the usual plate screws. It prints face down.`, kind: 'ok' });
+    if (s.gangs.some((g) => g.kind === 'keystone')) info.push({ text: `Keystone openings are ${(KEYSTONE.w + s.plate.jackFit).toFixed(1)} × ${(KEYSTONE.h + s.plate.jackFit).toFixed(1)} mm, the size keystone jacks are made for, and the plate is ${s.plate.jackPanel.toFixed(1)} mm thick around them for the jack's clips. Keystone and blank gangs use box-mount screws, 3-9/32 in (83.3 mm) apart.`, kind: 'ok' });
   } else {
-    const key = JSON.stringify([s.gangs.map((g) => g.kind), s.plateSize]);
+    const key = JSON.stringify([s.gangs.map((g) => g.kind + (g.kind === 'keystone' ? g.ports : '')), s.plateSize]);
     if (!cache.has(key)) {
       cache.clear();
-      const res = buildPlate(wasm, s.gangs.map((g) => ({ kind: g.kind, label: null, labelPos: 'below', covered: null })), { ...PLATE_DEFAULTS, size: s.plateSize, depth: STOCK_PLATE_DEPTH, face: 2.4 });
+      const res = buildPlate(wasm, s.gangs.map((g) => ({ kind: g.kind, label: null, labelPos: /** @type {'below'} */ ('below'), covered: null, ports: g.ports })), { ...PLATE_DEFAULTS, size: s.plateSize, depth: STOCK_PLATE_DEPTH, face: 2.4 });
       cache.set(key, { ...res.part, offset: [0, 0, 0] });
     }
     stockPlate = cache.get(key);
@@ -156,7 +173,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   return {
     parts,
     stockPlate,
-    switches: s.gangs.map((g, i) => ({ x: xs[i], kind: g.kind })),
+    switches: s.gangs.map((g, i) => ({ x: xs[i], kind: g.kind, ports: g.ports })),
     plateW: P.w,
     plateH: P.h,
     depth,

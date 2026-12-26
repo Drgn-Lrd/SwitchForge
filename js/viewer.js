@@ -5,6 +5,7 @@
  * Wall coordinates: X right, Y up, Z out of the wall.
  */
 import * as THREE from '../../mesh-kit/v0.7.1/lib/three.js';
+import { keystonePorts } from './dims.js';
 
 /** @param {string} name @param {string} [fallback] */
 function cssColor(name, fallback = '#888888') {
@@ -34,7 +35,8 @@ function geometry(m) {
 /**
  * @typedef {object} ViewSwitch
  * @property {number} x gang center
- * @property {'toggle'|'decora'|'blank'} kind
+ * @property {'toggle'|'decora'|'blank'|'keystone'} kind
+ * @property {number} [ports]
  */
 
 export class Viewer {
@@ -175,6 +177,15 @@ export class Viewer {
       pivot.rotation.x = -0.62;
       pivot.add(lever);
       g.add(pivot);
+    } else if (sw.kind === 'keystone') {
+      const dark = new THREE.MeshStandardMaterial({ color: 0x2b2b2a, roughness: 0.6 });
+      for (const q of keystonePorts(sw.ports ?? 1)) {
+        const jack = new THREE.Mesh(new THREE.BoxGeometry(14.5, 16.5, 6), mat);
+        jack.position.set(sw.x + q.x, q.y, D - 2.6);
+        const hole = new THREE.Mesh(new THREE.BoxGeometry(11.6, 8.4, 0.4), dark);
+        hole.position.set(sw.x + q.x, q.y - 1.5, D + 0.45);
+        g.add(jack, hole);
+      }
     } else if (sw.kind === 'decora') {
       const rocker = new THREE.Mesh(new THREE.BoxGeometry(32.6, 66, 4), mat);
       rocker.position.set(sw.x, 0, D + 0.8);

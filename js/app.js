@@ -6,7 +6,7 @@ import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
 import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
 import { FONTS, loadFonts } from './label.js';
 import { ICON_GROUPS, getIcon, isBuiltIn, loadAllIcons, allLoaded, searchIcons, iconTokens } from './icons.js';
-import { DEFAULT_SETTINGS, newGang, buildAll, BED } from './model.js';
+import { DEFAULT_SETTINGS, newGang, upgradeGang, buildAll, BED } from './model.js';
 import { layoutOnBed, write3mf } from './export3mf.js';
 import { Viewer } from './viewer.js';
 
@@ -17,7 +17,7 @@ const STORE = 'switchforge-settings-v1';
 let S = structuredClone(DEFAULT_SETTINGS);
 try {
   const saved = JSON.parse(localStorage.getItem(STORE) || 'null');
-  if (saved && Array.isArray(saved.gangs) && saved.gangs.length) S = { ...S, ...saved, toggle: { ...S.toggle, ...saved.toggle }, decora: { ...S.decora, ...saved.decora }, plate: { ...S.plate, ...saved.plate } };
+  if (saved && Array.isArray(saved.gangs) && saved.gangs.length) S = { ...S, ...saved, gangs: saved.gangs.map(upgradeGang), toggle: { ...S.toggle, ...saved.toggle }, decora: { ...S.decora, ...saved.decora }, plate: { ...S.plate, ...saved.plate } };
 } catch { /* start fresh */ }
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch { /* private mode */ } };
 
@@ -47,6 +47,8 @@ const SLIDERS = [
   ['strap', 'strapT', 'o-strap', (v) => `${v.toFixed(1)} mm`],
   ['p-depth', 'plate.depth', 'o-p-depth', (v) => `${v} mm`],
   ['p-face', 'plate.face', 'o-p-face', (v) => `${v.toFixed(1)} mm`],
+  ['p-jack', 'plate.jackPanel', 'o-p-jack', (v) => `${v.toFixed(1)} mm`],
+  ['p-jackfit', 'plate.jackFit', 'o-p-jackfit', (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)} mm`],
 ];
 /** @param {string} path */
 const getPath = (path) => path.split('.').reduce((o, k) => /** @type {any} */ (o)[k], /** @type {any} */ (S));
@@ -138,14 +140,29 @@ function renderGangs() {
     head.className = 'item-head';
     head.textContent = S.gangs.length > 1 ? `Gang ${i + 1}` : 'The switch';
     card.append(head);
-    card.append(selectField('Switch', [['toggle', 'Toggle'], ['decora', 'Decora rocker'], ['blank', 'Blank (no switch)']], g.kind, (v) => {
-      const kind = /** @type {'toggle'|'decora'|'blank'} */ (v);
+    card.append(selectField('Switch', [['toggle', 'Toggle'], ['decora', 'Decora rocker'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank (no switch)']], g.kind, (v) => {
+      const kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ (v);
       if (kind !== g.kind && (g.armText === newGang(g.kind).armText)) g.armText = newGang(kind).armText;
       g.kind = kind;
-      if (kind === 'blank') g.lock = false;
+      if (kind === 'blank' || kind === 'keystone') g.lock = false;
       if (kind === 'toggle' && g.hinge === 'top') g.hinge = 'left';
     }));
-    if (g.kind !== 'blank') {
+    if (g.kind === 'keystone') {
+      if (!S.printPlate) {
+        const p = document.createElement('p');
+        p.className = 'small mk-muted';
+        p.textContent = 'Keystone ports print as part of a wall plate: tick Print a new wall plate above.';
+        card.append(p);
+      } else {
+        card.append(selectField('Ports', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']], String(g.ports), (v) => { g.ports = Number(v); }));
+        if (g.ports <= 3) card.append(selectField('Port labels go', [['right', 'Right of the ports'], ['left', 'Left of the ports']], g.portSide, (v) => { g.portSide = /** @type {any} */ (v); }));
+        for (let j = 0; j < g.ports; j++) {
+          const where = g.ports > 3 ? ` (${j % 2 ? 'right' : 'left'} column)` : '';
+          card.append(textField(`Port ${j + 1} label${where}`, g.portTexts[j] ?? '', (v) => { g.portTexts[j] = v; }, j === 0 ? 'IN' : j === 1 ? 'OUT' : 'TV {tv-minimal}'));
+        }
+      }
+    }
+    if (g.kind === 'toggle' || g.kind === 'decora') {
       const lock = document.createElement('label');
       lock.className = 'check';
       const cb = document.createElement('input');
@@ -166,7 +183,7 @@ function renderGangs() {
       }
     }
     if (S.printPlate) {
-      card.append(textField('Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : ''));
+      card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : ''));
       if (g.kind !== 'blank') card.append(selectField('Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']], g.platePos, (v) => { g.platePos = /** @type {any} */ (v); }));
     }
     list.append(card);
@@ -297,7 +314,7 @@ function schedule() {
 async function rebuild() {
   if (!wasm) return;
   // icons from the full set that aren't loaded yet
-  const tokens = S.gangs.flatMap((g) => [g.armText, g.panelText, g.plateText].flatMap((t) => iconTokens(t || '')));
+  const tokens = S.gangs.flatMap((g) => [g.armText, g.panelText, g.plateText, ...(g.portTexts ?? [])].flatMap((t) => iconTokens(t || '')));
   if (tokens.some((t) => !isBuiltIn(t)) && !allLoaded()) {
     try { await loadAllIcons(); } catch { /* the label will say the icon is unknown */ }
   }

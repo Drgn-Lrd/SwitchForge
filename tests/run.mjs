@@ -12,10 +12,10 @@ import { loadModel } from '../../mesh-kit/v0.7.1/src/model-loader.js';
 import { configureLabels, loadFonts, labelShape, splitRuns, traceAlpha } from '../js/label.js';
 import { loadAllIcons, searchIcons, getIcon } from '../js/icons.js';
 import { buildLock, lockLayout, LOCK_DEFAULTS } from '../js/lock.js';
-import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from '../js/plate.js';
+import { buildPlate, PLATE_DEFAULTS, gangLabelBox, portLabelBoxes } from '../js/plate.js';
 import { DEFAULT_SETTINGS, newGang, buildAll, BED } from '../js/model.js';
 import { layoutOnBed, write3mf } from '../js/export3mf.js';
-import { SWITCHES, SCREW } from '../js/dims.js';
+import { SWITCHES, SCREW, KEYSTONE, keystonePorts, gangCenters } from '../js/dims.js';
 import { meshBounds } from '../js/geom.js';
 import { readFileSync } from 'node:fs';
 
@@ -241,6 +241,45 @@ for (const size of /** @type {('standard'|'midway'|'jumbo')[]} */ (['standard', 
         assert(overlap(lab.wall, body.wall) < 0.05, 'labels overlap the plate');
       }
       gangs.forEach((g, i) => assert(gangLabelBox(g, 0, gangs.length, o), `gang ${i + 1} has no label room`));
+    });
+  }
+}
+
+for (const ports of [1, 2, 3, 4, 6]) {
+  for (const n of [1, 2]) {
+    await test(`keystone plate, ${ports} port${ports > 1 ? 's' : ''}, ${n} gang${n > 1 ? 's' : ''}`, () => {
+      const g = { kind: /** @type {'keystone'} */ ('keystone'), ports, portSide: /** @type {'right'} */ ('right'), labelPos: /** @type {'below'} */ ('below'), covered: null,
+        label: ports <= 2 ? spec('Office {network}') : null,
+        portLabels: Array.from({ length: ports }, (_, j) => spec(j % 2 ? 'OUT' : 'IN')) };
+      const gangs = n === 1 ? [g] : [g, { ...g }];
+      const o = { ...PLATE_DEFAULTS };
+      const r = buildPlate(wasm, gangs, o);
+      const roomy = n === 1 || ports <= 3;
+      if (roomy) assert(!r.notes.length, r.notes.join(' '));
+      const body = r.part.pieces[0];
+      const m = solid(body.wall);
+      assert(m.status() === 'NoError', 'not a closed solid');
+      const xs = gangCenters(n);
+      for (const cx of xs) for (const q of keystonePorts(ports)) {
+        // the opening is clear
+        const hole = wasm.Manifold.cube([KEYSTONE.w - 0.1, KEYSTONE.h - 0.1, 20]).translate([cx + q.x - KEYSTONE.w / 2 + 0.05, q.y - KEYSTONE.h / 2 + 0.05, -5]);
+        const i = m.intersect(hole);
+        assert(i.volume() < 0.01, 'material in a keystone opening');
+        i.delete(); hole.delete();
+        // the plate is jackPanel thick right at the opening's edge
+        const probe = wasm.Manifold.cube([0.6, 0.6, 20]).translate([cx + q.x - 0.3, q.y + KEYSTONE.h / 2 + 0.3, -5]);
+        const j = m.intersect(probe);
+        const bb = j.boundingBox();
+        assert(Math.abs(bb.max[2] - bb.min[2] - o.jackPanel) < 0.05, `plate is ${(bb.max[2] - bb.min[2]).toFixed(2)} mm at the jack`);
+        j.delete(); probe.delete();
+      }
+      m.delete();
+      if (NC && roomy) {
+        const lab = r.part.pieces.find((p) => p.filament === 2);
+        assert(lab, 'no port labels');
+        assert(overlap(lab.wall, body.wall) < 0.05, 'labels overlap the plate');
+        for (const b of portLabelBoxes(g, xs[0], n, o)) assert(b, 'a port has no label room');
+      }
     });
   }
 }

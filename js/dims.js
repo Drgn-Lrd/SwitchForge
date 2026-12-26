@@ -29,10 +29,33 @@ export const SWITCHES = {
   },
   blank: {
     name: 'Blank',
-    screwGap: 2.375 * IN, // blank plates use the toggle screw spacing
+    screwGap: 3.28125 * IN, // box mount, 83.3 mm, into the box's own screw ears
+    opening: null,
+  },
+  keystone: {
+    name: 'Keystone',
+    screwGap: 3.28125 * IN, // box mount, like data and phone plates
     opening: null,
   },
 };
+
+/** Keystone jack cutout, the same for every keystone module and mount (14.9 x 19.2 mm). */
+export const KEYSTONE = { w: 14.9, h: 19.2, pitchX: 19.2, pitchY: 24 };
+
+/**
+ * Where the ports sit in a keystone gang, around the gang's center.
+ * 1 to 3 ports stand in one column; 4 and 6 in two columns.
+ * @param {number} n @returns {{ x: number, y: number, col: -1 | 0 | 1 }[]}
+ */
+export function keystonePorts(n) {
+  const rows = (/** @type {number} */ k) => (k === 1 ? [0] : k === 2 ? [KEYSTONE.pitchY / 2, -KEYSTONE.pitchY / 2] : [KEYSTONE.pitchY, 0, -KEYSTONE.pitchY]);
+  if (n <= 3) return rows(n).map((y) => ({ x: 0, y, col: 0 }));
+  const r = rows(n / 2);
+  /** @type {{ x: number, y: number, col: -1 | 0 | 1 }[]} */
+  const out = [];
+  for (const y of r) out.push({ x: -KEYSTONE.pitchX / 2, y, col: -1 }, { x: KEYSTONE.pitchX / 2, y, col: 1 });
+  return out;
+}
 
 /** Wall plate screw: #6-32 oval head. */
 export const SCREW = { hole: 3.6, head: 7.0 };

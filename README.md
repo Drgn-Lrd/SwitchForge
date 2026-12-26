@@ -13,8 +13,12 @@ It runs entirely in your browser: nothing is uploaded.
 - **Decora lock cover:** the same idea for rocker switches, with a lid that covers the whole rocker. The hinge can go on
   the left, the right or the top (the lid then flips up), which helps on multi-gang plates.
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.
-- **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora or blank, in standard, midway or jumbo size,
-  with a label for each gang. It prints face down, so the labels are the first layers on the bed.
+- **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora, keystone or blank, in standard, midway or
+  jumbo size, with a label for each gang. It prints face down, so the labels are the first layers on the bed.
+- **Keystone gangs:** 1, 2 or 3 ports in a column, or 4 or 6 in two columns, for network, coax, HDMI or any other
+  keystone jack, with a label beside each port (like IN and OUT) and one for the whole gang. The openings are the
+  standard 14.9 × 19.2 mm keystone cutout, and the plate is thinned to 1.8 mm around each one so the jack's clips reach
+  over it (both are sliders). Keystone and blank gangs use box-mount screws, 3-9/32 in (83.3 mm) apart.
 
 Lock covers use the wall plate's two standard screw holes (2-3/8 in apart for toggle, 3-13/16 in for Decora), so they
 line up with every switch box.
@@ -25,8 +29,8 @@ line up with every switch box.
   and Black Ops One. Two or three lines are fine.
 - **Emoji** from any keyboard. They're drawn with Noto Emoji, a one-color outline emoji font, so a color emoji like 📹
   becomes clean line art that prints, the same on every computer and phone.
-- **Icons:** about 80 picked for switches (cameras, a doorbell camera, bulbs and a smart bulb, lamps, hubs, power,
-  locks, warnings, rooms), and a search through the full Lucide set of about 2,500. In the text an icon shows as
+- **Icons:** about 100 picked for switches and ports (cameras, a doorbell camera, bulbs and a smart bulb, lamps, hubs,
+  ethernet, HDMI, coax, power, locks, warnings, rooms), and a search through the full Lucide set of about 2,500. In the text an icon shows as
   `{webcam}`.
 - **Two colors:** each label is its own part, named Label, set to filament 2 in the 3MF, inlaid flush with the face.
   The arm, lid and printed plate print face down, so their labels are on the bed. Or choose **Cut in** for one color.
@@ -64,8 +68,9 @@ Tests run in Node: `node tests/run.mjs`. Label tests need `@napi-rs/canvas` (ins
 ## Plan
 
 1. Toggle and Decora lock covers, labels with text, emoji and icons, printed plates, two-color 3MF (done)
-2. A hinge and snap fit test print, and printed fits tuned from it
-3. More switch styles (paddle and smart-switch remotes), and share links for a setup
+2. Keystone gangs with a label for each port (done)
+3. A hinge and snap fit test print, and printed fits tuned from it
+4. More switch styles (paddle and smart-switch remotes), and share links for a setup
 
 ## Credits and licenses
 

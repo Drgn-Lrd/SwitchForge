@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SwitchForge</title>
-<meta name="description" content="Make 3D-printable light switch locks and labels for toggle and Decora switches. Add text, emoji or icons like a camera or a smart bulb to show why a switch is locked, and save a two-color 3MF.">
+<meta name="description" content="Make 3D-printable light switch locks and labels for toggle and Decora switches, and labeled wall plates with keystone ports. Add text, emoji or icons like a camera or a smart bulb to show why a switch is locked, and save a two-color 3MF.">
 <link rel="stylesheet" href="../mesh-kit/site/theme.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
@@ -129,6 +129,9 @@
       <div class="form">
         <label>Depth off the wall <output id="o-p-depth"></output><input id="p-depth" type="range" min="4" max="8" step="0.5" value="5.5"></label>
         <label>Face thickness <output id="o-p-face"></output><input id="p-face" type="range" min="2" max="3.6" step="0.2" value="2.6"></label>
+        <label>Thickness at keystone jacks <output id="o-p-jack"></output><input id="p-jack" type="range" min="1.4" max="2.6" step="0.1" value="1.8"></label>
+        <label>Keystone opening fit <output id="o-p-jackfit"></output><input id="p-jackfit" type="range" min="-0.3" max="0.5" step="0.05" value="0"></label>
+        <p class="small mk-muted">Keystone openings are 14.9 × 19.2 mm, the size every keystone jack is made for. If a jack is tight, widen the fit a little.</p>
       </div>
     </section>
     <section>
