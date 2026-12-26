@@ -43,9 +43,6 @@ const SLIDERS = [
   ['depth', 'depth', 'o-depth', (v) => `${v.toFixed(1)} mm`],
   ['iconw', 'iconWeight', 'o-iconw', (v) => v.toFixed(1)],
   ['thicken', 'thicken', 'o-thicken', (v) => (v ? `${v.toFixed(2)} mm` : 'off')],
-  ['pin-base', 'pinBase', 'o-pin-base', (v) => `${v.toFixed(2)} mm`],
-  ['pin-arm', 'pinArm', 'o-pin-arm', (v) => `${v.toFixed(2)} mm`],
-  ['strap', 'strapT', 'o-strap', (v) => `${v.toFixed(1)} mm`],
   ['p-depth', 'plate.depth', 'o-p-depth', (v) => `${v} mm`],
   ['p-face', 'plate.face', 'o-p-face', (v) => `${v.toFixed(1)} mm`],
   ['p-jack', 'plate.jackPanel', 'o-p-jack', (v) => `${v.toFixed(1)} mm`],
@@ -59,42 +56,140 @@ const setPath = (path, v) => {
   const lastKey = /** @type {string} */ (keys.pop());
   keys.reduce((o, k) => o[k], /** @type {any} */ (S))[lastKey] = v;
 };
+const getDefault = (/** @type {string} */ path) => path.split('.').reduce((o, k) => o[k], /** @type {any} */ (DEFAULT_SETTINGS));
+/** A ↺ button after a page setting's name that puts it back to its default. @param {HTMLElement} after @param {string} path @param {string} label */
+function staticReset(after, path, label) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'freset';
+  b.textContent = '↺';
+  b.title = 'Back to the default';
+  b.setAttribute('aria-label', `${label}: back to the default`);
+  b.onclick = (ev) => { ev.preventDefault(); setPath(path, getDefault(path)); syncStatic(); renderGangs(); schedule(); };
+  after.after(b);
+  return b;
+}
+/** @type {(() => void)[]} */
+const syncers = [];
+/** Put every page setting back in step with S (after undo, redo or a reset). */
+function syncStatic() { for (const f of syncers) f(); }
 for (const [id, path, outId, fmt] of SLIDERS) {
   const el = /** @type {HTMLInputElement} */ ($(id));
-  el.value = String(getPath(path));
-  $(outId).textContent = fmt(Number(el.value));
+  const reset = staticReset($(outId), path, id);
+  const sync = () => {
+    el.value = String(getPath(path));
+    $(outId).textContent = fmt(Number(getPath(path)));
+    reset.hidden = getPath(path) === getDefault(path);
+  };
+  syncers.push(sync);
+  sync();
   el.addEventListener('input', () => {
     setPath(path, Number(el.value));
     $(outId).textContent = fmt(Number(el.value));
+    reset.hidden = getPath(path) === getDefault(path);
     schedule();
   });
 }
+/** A page drop-down or checkbox bound to a setting, with its ↺ button. @param {string} id @param {string} path @param {() => void} [after] */
+function bindStatic(id, path, after) {
+  const el = /** @type {HTMLInputElement | HTMLSelectElement} */ ($(id));
+  const isCheck = el instanceof HTMLInputElement && el.type === 'checkbox';
+  // after a checkbox's words, or just before a drop-down (after its name)
+  const reset = staticReset(isCheck ? /** @type {HTMLElement} */ (el.parentElement?.lastChild ?? el) : el, path, id);
+  if (!isCheck) el.before(reset);
+  const sync = () => {
+    if (isCheck) /** @type {HTMLInputElement} */ (el).checked = getPath(path); else el.value = String(getPath(path));
+    reset.hidden = getPath(path) === getDefault(path);
+  };
+  syncers.push(sync);
+  sync();
+  el.onchange = () => {
+    setPath(path, isCheck ? /** @type {HTMLInputElement} */ (el).checked : el.value);
+    reset.hidden = getPath(path) === getDefault(path);
+    after?.();
+    schedule();
+  };
+}
 const fontSel = /** @type {HTMLSelectElement} */ ($('font'));
 for (const f of FONTS) fontSel.add(new Option(f.name, f.id));
-fontSel.value = S.font;
-fontSel.onchange = () => { S.font = fontSel.value; schedule(); };
-const pinSel = /** @type {HTMLSelectElement} */ ($('hinge-pin'));
-pinSel.value = S.hingePin;
-$('pin-holes').hidden = S.hingePin === 'printed';
-pinSel.onchange = () => { S.hingePin = /** @type {any} */ (pinSel.value); $('pin-holes').hidden = S.hingePin === 'printed'; schedule(); };
-const modeSel = /** @type {HTMLSelectElement} */ ($('label-mode'));
-modeSel.value = S.labelMode;
-modeSel.onchange = () => { S.labelMode = /** @type {any} */ (modeSel.value); schedule(); };
+bindStatic('font', 'font');
+bindStatic('label-mode', 'labelMode');
+bindStatic('plate-size', 'plateSize');
+bindStatic('print-plate', 'printPlate', () => renderGangs());
 const gangSel = /** @type {HTMLSelectElement} */ ($('gangs'));
+syncers.push(() => { gangSel.value = String(S.gangs.length); });
 gangSel.value = String(S.gangs.length);
 gangSel.onchange = () => {
   const n = Number(gangSel.value);
-  while (S.gangs.length < n) S.gangs.push(newGang('toggle'));
+  while (S.gangs.length < n) {
+    const g = newGang('toggle');
+    const same = S.gangs.find((h) => h.kind === 'toggle');
+    if (same) { g.lockSet = { ...same.lockSet }; g.hinge = same.hinge; g.cover = same.cover; }
+    S.gangs.push(g);
+  }
   S.gangs.length = n;
   renderGangs();
   schedule();
 };
-const sizeSel = /** @type {HTMLSelectElement} */ ($('plate-size'));
-sizeSel.value = S.plateSize;
-sizeSel.onchange = () => { S.plateSize = /** @type {any} */ (sizeSel.value); schedule(); };
-const printPlate = /** @type {HTMLInputElement} */ ($('print-plate'));
-printPlate.checked = S.printPlate;
-printPlate.onchange = () => { S.printPlate = printPlate.checked; renderGangs(); schedule(); };
+
+// ---------- undo and redo
+/** @type {string[]} */
+const past = [];
+/** @type {string[]} */
+const future = [];
+const snap = () => JSON.stringify({ S, unlinked: [...unlinked] });
+let current = '';
+let histTimer = 0;
+const undoBtn = /** @type {HTMLButtonElement} */ ($('btn-undo'));
+const redoBtn = /** @type {HTMLButtonElement} */ ($('btn-redo'));
+const histButtons = () => { undoBtn.disabled = !past.length; redoBtn.disabled = !future.length; };
+/** Note a change for undo, once the settings have been still for a moment (so a slider drag is one step). */
+function record() {
+  clearTimeout(histTimer);
+  histTimer = window.setTimeout(() => {
+    const now = snap();
+    if (now === current) return;
+    past.push(current);
+    if (past.length > 100) past.shift();
+    future.length = 0;
+    current = now;
+    histButtons();
+  }, 350);
+}
+/** @param {string} state */
+function restore(state) {
+  const o = JSON.parse(state);
+  for (const k of Object.keys(S)) delete /** @type {any} */ (S)[k];
+  Object.assign(S, o.S);
+  unlinked.clear();
+  for (const k of o.unlinked) unlinked.add(k);
+  current = state;
+  syncStatic();
+  renderGangs();
+  histButtons();
+  clearTimeout(timer);
+  timer = window.setTimeout(rebuild, 60);
+}
+undoBtn.onclick = () => {
+  clearTimeout(histTimer);
+  const now = snap();
+  if (now !== current) { past.push(current); current = now; }
+  const prev = past.pop();
+  if (prev === undefined) return;
+  future.push(current);
+  restore(prev);
+};
+redoBtn.onclick = () => {
+  const next = future.pop();
+  if (next === undefined) return;
+  past.push(current);
+  restore(next);
+};
+document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || /** @type {HTMLElement} */ (e.target).tagName === 'TEXTAREA') return;
+  if (e.key === 'z' && !e.shiftKey) { e.preventDefault(); undoBtn.click(); }
+  else if (e.key === 'y' || (e.key === 'Z' && e.shiftKey) || (e.key === 'z' && e.shiftKey)) { e.preventDefault(); redoBtn.click(); }
+});
 
 // ---------- the switch cards
 /** @type {HTMLTextAreaElement | null} */
@@ -149,23 +244,6 @@ function selectField(label, opts, value, set) {
   wrap.append(sel);
   return wrap;
 }
-
-/**
- * A slider that updates the model as it moves, without redrawing the card.
- * @param {string} label @param {number} min @param {number} max @param {number} step @param {number} value
- * @param {(v: number) => string} fmt @param {(v: number) => void} set
- */
-function sliderField(label, min, max, step, value, fmt, set) {
-  const wrap = document.createElement('label');
-  const out = document.createElement('output');
-  out.textContent = fmt(value);
-  const el = document.createElement('input');
-  el.type = 'range';
-  el.min = String(min); el.max = String(max); el.step = String(step); el.value = String(value);
-  el.addEventListener('input', () => { const v = Number(el.value); out.textContent = fmt(v); set(v); schedule(); });
-  wrap.append(label + ' ', out, el);
-  return wrap;
-}
 /** @param {string} text */
 function note(text) {
   const p = document.createElement('p');
@@ -174,42 +252,155 @@ function note(text) {
   return p;
 }
 
-/** Which switches have Lock sizes and latch unfolded, so it stays open when the card redraws. */
+// ---------- gang settings that can be reset, and kept the same across gangs
+/** Settings (by key) that are allowed to differ between gangs; everything else is kept the same. */
+const unlinked = new Set();
+const LOCK_KINDS = ['toggle', 'decora'];
+/**
+ * @typedef {object} FieldSpec
+ * @property {'lock'|'gang'} where lock: in g.lockSet; gang: on the gang itself
+ * @property {string} key
+ * @property {boolean} sameKind keep it the same only among gangs of the same kind
+ */
+/** @param {import('./model.js').GangChoice} g @param {FieldSpec} f */
+const fieldGet = (g, f) => (f.where === 'lock' ? /** @type {any} */ (g.lockSet)[f.key] : /** @type {any} */ (g)[f.key]);
+/** @param {import('./model.js').GangChoice} g @param {FieldSpec} f @param {any} v */
+const fieldSet = (g, f, v) => { if (f.where === 'lock') /** @type {any} */ (g.lockSet)[f.key] = v; else /** @type {any} */ (g)[f.key] = v; };
+/** @param {import('./model.js').GangChoice} g @param {FieldSpec} f */
+const fieldDefault = (g, f) => (f.where === 'lock' ? /** @type {any} */ (defaultLockSet(g.kind))[f.key] : /** @type {any} */ (newGang(g.kind))[f.key]);
+/** The other gangs that share this setting with g. @param {import('./model.js').GangChoice} g @param {FieldSpec} f */
+function peers(g, f) {
+  const lockish = (/** @type {import('./model.js').GangChoice} */ h) => LOCK_KINDS.includes(h.kind) && h.lock;
+  return S.gangs.filter((h) => h !== g && (f.sameKind || !lockish(g) ? h.kind === g.kind && (!lockish(g) || lockish(h)) : lockish(h)));
+}
+const linkKey = (/** @type {FieldSpec} */ f, /** @type {string} */ kind) => `${f.where}.${f.key}${f.sameKind ? '.' + kind : ''}`;
+/** Set a gang setting, and the same on its peers while the setting is kept the same. */
+function applyField(/** @type {import('./model.js').GangChoice} */ g, /** @type {FieldSpec} */ f, /** @type {any} */ v) {
+  fieldSet(g, f, v);
+  if (!unlinked.has(linkKey(f, g.kind))) for (const h of peers(g, f)) fieldSet(h, f, v);
+}
+/**
+ * The top line of a setting: its name, its value, a button back to the default, and (with other gangs that have
+ * it) a box to keep it the same on all of them.
+ * @param {import('./model.js').GangChoice} g @param {FieldSpec} f @param {string} label @param {() => void} redraw
+ */
+function fieldHead(g, f, label, redraw) {
+  const head = document.createElement('span');
+  head.className = 'fhead';
+  const name = document.createElement('span');
+  name.textContent = label;
+  head.append(name);
+  const out = document.createElement('output');
+  head.append(out);
+  const reset = document.createElement('button');
+  reset.type = 'button';
+  reset.className = 'freset';
+  reset.textContent = '↺';
+  reset.title = 'Back to the default';
+  reset.setAttribute('aria-label', `${label}: back to the default`);
+  reset.hidden = fieldGet(g, f) === fieldDefault(g, f);
+  reset.onclick = (ev) => { ev.preventDefault(); applyField(g, f, fieldDefault(g, f)); redraw(); schedule(); };
+  head.append(reset);
+  if (peers(g, f).length) {
+    const lk = document.createElement('label');
+    lk.className = 'flink';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !unlinked.has(linkKey(f, g.kind));
+    cb.onchange = () => {
+      if (cb.checked) { unlinked.delete(linkKey(f, g.kind)); applyField(g, f, fieldGet(g, f)); } else unlinked.add(linkKey(f, g.kind));
+      renderGangs();
+      schedule();
+    };
+    lk.title = f.sameKind ? `Keep this the same on every ${g.kind === 'decora' ? 'Decora' : g.kind} gang` : 'Keep this the same on every gang';
+    lk.append(cb, ' Same on all');
+    head.append(lk);
+  }
+  return { head, out, reset };
+}
+/** A choice that can be reset and kept the same across gangs. */
+function gangSelect(/** @type {import('./model.js').GangChoice} */ g, /** @type {FieldSpec} */ f, /** @type {string} */ label, /** @type {[string, string][]} */ opts) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const { head, out } = fieldHead(g, f, label, renderGangs);
+  out.remove();
+  const sel = document.createElement('select');
+  sel.className = 'mk-input';
+  sel.setAttribute('aria-label', label);
+  for (const [v, t] of opts) sel.add(new Option(t, v));
+  sel.value = String(fieldGet(g, f));
+  sel.onchange = () => { const raw = sel.value; applyField(g, f, typeof fieldDefault(g, f) === 'number' ? Number(raw) : raw); renderGangs(); schedule(); };
+  wrap.append(head, sel);
+  return wrap;
+}
+/** A slider that can be reset and kept the same across gangs; it updates as it moves without redrawing the card. */
+function gangSlider(/** @type {import('./model.js').GangChoice} */ g, /** @type {FieldSpec} */ f, /** @type {string} */ label, /** @type {number} */ min, /** @type {number} */ max, /** @type {number} */ step, /** @type {(v: number) => string} */ fmt) {
+  const wrap = document.createElement('div');
+  wrap.className = 'field';
+  const { head, out, reset } = fieldHead(g, f, label, renderGangs);
+  out.textContent = fmt(fieldGet(g, f));
+  const el = document.createElement('input');
+  el.type = 'range';
+  el.setAttribute('aria-label', label);
+  el.min = String(min); el.max = String(max); el.step = String(step); el.value = String(fieldGet(g, f));
+  el.addEventListener('input', () => {
+    const v = Number(el.value);
+    out.textContent = fmt(v);
+    applyField(g, f, v);
+    reset.hidden = v === fieldDefault(g, f);
+    schedule();
+  });
+  el.addEventListener('change', () => { if (S.gangs.length > 1) renderGangs(); });
+  wrap.append(head, el);
+  return wrap;
+}
+const L_ = (/** @type {string} */ key, sameKind = true) => /** @type {FieldSpec} */ ({ where: 'lock', key, sameKind });
+const G_ = (/** @type {string} */ key, sameKind = true) => /** @type {FieldSpec} */ ({ where: 'gang', key, sameKind });
+
+/** Which gangs have their lock settings unfolded, so they stay open when the card redraws. */
 const openSizes = new Set();
-/** A switch's lock sizes and latch, folded away. @param {import('./model.js').GangChoice} g */
+/** A gang's lock sizes, latch, hinge and strap, folded away. @param {import('./model.js').GangChoice} g */
 function lockSizes(g) {
   const L = g.lockSet;
   const mm = (/** @type {number} */ v) => `${v} mm`;
+  const mm2 = (/** @type {number} */ v) => `${v.toFixed(2)} mm`;
   const d = document.createElement('details');
   d.className = 'sub';
-  d.open = openSizes.has(g);
-  d.ontoggle = () => { if (d.open) openSizes.add(g); else openSizes.delete(g); };
+  const gi = S.gangs.indexOf(g);
+  d.open = openSizes.has(gi);
+  d.ontoggle = () => { if (d.open) openSizes.add(gi); else openSizes.delete(gi); };
   const sum = document.createElement('summary');
-  sum.textContent = 'Lock sizes and latch';
+  sum.textContent = 'Lock sizes, latch, hinge and strap';
   d.append(sum);
   const lid = g.kind === 'decora' || g.cover === 'full';
   if (g.kind === 'toggle') {
     if (g.cover === 'full') {
-      d.append(sliderField('Lid height above the plate', 7, 24, 0.5, L.fullHeight, mm, (v) => { L.fullHeight = v; }));
+      d.append(gangSlider(g, L_('fullHeight'), 'Lid height above the plate', 7, 24, 0.5, mm));
       d.append(note('Set it a little more than the toggle’s tip sticks out, so the lid covers the toggle without touching it.'));
     } else {
-      d.append(sliderField('Arm height above the plate', 3.5, 14, 0.5, L.armHeight, mm, (v) => { L.armHeight = v; }));
+      d.append(gangSlider(g, L_('armHeight'), 'Arm height above the plate', 3.5, 14, 0.5, mm));
       d.append(note('The arm sits lower than the lever’s tip and bears on the lever, so it can’t swing past. If the arm won’t close over the lever, make it narrower or raise it a little.'));
-      d.append(sliderField('Arm width', 6, 20, 0.5, L.armW, mm, (v) => { L.armW = v; }));
+      d.append(gangSlider(g, L_('armW'), 'Arm width', 6, 20, 0.5, mm));
     }
-    d.append(sliderField('Window width', 12, 24, 0.5, L.windowW, mm, (v) => { L.windowW = v; }));
-    d.append(sliderField('Window height', 24, 40, 0.5, L.windowH, mm, (v) => { L.windowH = v; }));
+    d.append(gangSlider(g, L_('windowW'), 'Window width', 12, 24, 0.5, mm));
+    d.append(gangSlider(g, L_('windowH'), 'Window height', 24, 40, 0.5, mm));
   } else {
-    d.append(sliderField('Lid height above the plate', 4, 14, 0.5, L.armHeight, mm, (v) => { L.armHeight = v; }));
+    d.append(gangSlider(g, L_('armHeight'), 'Lid height above the plate', 4, 14, 0.5, mm));
     d.append(note('Measure how far the raised end of the rocker sticks out from the plate, and set this 1 to 2 mm more.'));
-    if (g.cover !== 'full') d.append(sliderField('Half lid covers', 0.25, 0.6, 0.05, L.coverFrac, (v) => `${Math.round(v * 100)}% of the rocker`, (v) => { L.coverFrac = v; }));
+    if (g.cover !== 'full') d.append(gangSlider(g, L_('coverFrac'), 'Half lid covers', 0.25, 0.6, 0.05, (v) => `${Math.round(v * 100)}% of the rocker`));
   }
-  d.append(sliderField('Finger tab', 0, 16, 1, L.reach, mm, (v) => { L.reach = v; }));
-  d.append(selectField('Latch', [['hook', 'Snap hook on the tab'], ['slim', 'Slim snap: pegs on the tab into posts']], L.latchStyle, (v) => { L.latchStyle = /** @type {any} */ (v); }));
-  d.append(sliderField('Latch grip', 0, 0.9, 0.1, L.latch, (v) => (v ? `${v.toFixed(1)} mm` : 'off'), (v) => { L.latch = v; }));
+  d.append(gangSlider(g, L_('reach', false), 'Finger tab', 0, 16, 1, mm));
+  d.append(gangSelect(g, L_('latchStyle', false), 'Latch', [['slim', 'Slim snap: pegs on the tab into posts'], ['hook', 'Snap hook on the tab']]));
+  d.append(gangSlider(g, L_('latch', false), 'Latch grip', 0, 0.9, 0.1, (v) => (v ? `${v.toFixed(1)} mm` : 'off')));
   d.append(note(L.latchStyle === 'slim'
     ? `How far the pegs stand out from the ${lid ? 'lid' : 'arm'}'s sides (the slim snap uses up to 0.35 mm). 0 leaves the latch off.`
     : 'How far the hook reaches under its nub. More holds tighter; 0 leaves the latch off.'));
+  d.append(gangSelect(g, L_('hingePin', false), 'Hinge pin', [['printed', 'Printed pins that snap in once'], ['filament', 'A piece of 1.75 mm filament']]));
+  if (L.hingePin === 'filament') {
+    d.append(gangSlider(g, L_('pinBase', false), 'Pin hole, frame', 1.8, 2.2, 0.05, mm2));
+    d.append(gangSlider(g, L_('pinArm', false), 'Pin hole, arm', 1.9, 2.3, 0.05, mm2));
+  }
+  if (!S.printPlate) d.append(gangSlider(g, L_('strapT', false), 'Strap thickness', 2, 4, 0.2, (v) => `${v.toFixed(1)} mm`));
   return d;
 }
 
@@ -221,45 +412,47 @@ function renderGangs() {
     card.className = 'item';
     const head = document.createElement('div');
     head.className = 'item-head';
-    head.textContent = S.gangs.length > 1 ? `Gang ${i + 1}` : 'The switch';
+    head.textContent = `Gang ${i + 1}`;
     card.append(head);
-    card.append(selectField('Switch', [['toggle', 'Toggle'], ['decora', 'Decora rocker'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank (no switch)']], g.kind, (v) => {
+    card.append(selectField('In this gang', [['toggle', 'Toggle switch'], ['decora', 'Decora rocker switch'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank']], g.kind, (v) => {
       const kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ (v);
       if (kind !== g.kind && (g.armText === newGang(g.kind).armText)) g.armText = newGang(kind).armText;
-      if (kind !== g.kind) g.lockSet = defaultLockSet(kind);
+      if (kind !== g.kind) {
+        // take on the settings other gangs of this kind keep the same, or the defaults
+        const same = S.gangs.find((h) => h !== g && h.kind === kind);
+        g.lockSet = same ? { ...same.lockSet } : defaultLockSet(kind);
+        g.cover = same ? same.cover : newGang(kind).cover;
+      }
       g.kind = kind;
       if (kind === 'blank' || kind === 'keystone') g.lock = false;
-      if (kind === 'toggle' && g.hinge === 'top') g.hinge = 'left';
+      else if (!LOCK_KINDS.includes(kind)) g.lock = false;
     }));
     if (g.kind === 'keystone') {
       if (!S.printPlate) {
-        card.append(selectField('Ports on your plate', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']], String(g.ports), (v) => { g.ports = Number(v); }));
-        card.append(selectField('Tags for your plate', [['joined', 'Top and bottom, joined by bars beside the ports'], ['separate', 'Separate top and bottom tags'], ['none', 'No tags']], g.tags, (v) => { g.tags = /** @type {any} */ (v); }));
+        card.append(gangSelect(g, G_('ports'), 'Ports on your plate', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']]));
+        card.append(gangSelect(g, G_('tags'), 'Tags for your plate', [['joined', 'Top and bottom, joined by bars beside the ports'], ['separate', 'Separate top and bottom tags'], ['none', 'No tags']]));
         if (g.tags !== 'none') {
-          card.append(selectField('Held on by', [['ring', 'A ring around each screw head, with tape or glue'], ['screw', 'The plate’s screws, through a hole']], g.tagHold, (v) => { g.tagHold = /** @type {any} */ (v); }));
+          card.append(gangSelect(g, G_('tagHold'), 'Held on by', [['ring', 'A ring around each screw head, with tape or glue'], ['screw', 'The plate’s screws, through a hole']]));
           card.append(textField('Top tag', g.tagTop, (v) => { g.tagTop = v; }, 'Internet {house-wifi}', LABEL_PICKS));
           card.append(textField('Bottom tag', g.tagBottom, (v) => { g.tagBottom = v; }, g.tags === 'joined' ? 'Leave empty for a plain bottom tag' : 'Leave empty for no bottom tag'));
         }
-        const p = document.createElement('p');
-        p.className = 'small mk-muted';
-        p.textContent = 'For a label beside each port, tick Print a new wall plate above.';
-        card.append(p);
+        card.append(note('For a label beside each port, tick Print a new wall plate above.'));
       } else {
-        card.append(selectField('Ports', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']], String(g.ports), (v) => { g.ports = Number(v); }));
-        card.append(selectField('Labels', [['beside', 'Beside each port'], ['aboveBelow', 'One above the ports, one below']], g.portLabelStyle, (v) => { g.portLabelStyle = /** @type {any} */ (v); }));
+        card.append(gangSelect(g, G_('ports'), 'Ports', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']]));
+        card.append(gangSelect(g, G_('portLabelStyle'), 'Labels', [['beside', 'Beside each port'], ['aboveBelow', 'One above the ports, one below']]));
       }
       if (S.printPlate && g.portLabelStyle === 'aboveBelow') {
         card.append(textField('Label above the ports', g.tagTop, (v) => { g.tagTop = v; }, 'In: Router', LABEL_PICKS));
         card.append(textField('Label below the ports', g.tagBottom, (v) => { g.tagBottom = v; }, 'Out: Office'));
       } else if (S.printPlate) {
-        if (g.ports <= 3) card.append(selectField('Port labels go', [['right', 'Right of the ports'], ['left', 'Left of the ports']], g.portSide, (v) => { g.portSide = /** @type {any} */ (v); }));
+        if (g.ports <= 3) card.append(gangSelect(g, G_('portSide'), 'Port labels go', [['right', 'Right of the ports'], ['left', 'Left of the ports']]));
         for (let j = 0; j < g.ports; j++) {
           const where = g.ports > 3 ? ` (${j % 2 ? 'right' : 'left'} column)` : '';
           card.append(textField(`Port ${j + 1} label${where}`, g.portTexts[j] ?? '', (v) => { g.portTexts[j] = v; }, j === 0 ? 'IN' : j === 1 ? 'OUT' : 'TV {tv-minimal}'));
         }
       }
     }
-    if (g.kind === 'toggle' || g.kind === 'decora') {
+    if (LOCK_KINDS.includes(g.kind)) {
       const lock = document.createElement('label');
       lock.className = 'check';
       const cb = document.createElement('input');
@@ -273,32 +466,27 @@ function renderGangs() {
           ? [['bottom', 'Lid over the bottom half'], ['top', 'Lid over the top half'], ['full', 'Lid over the whole rocker']]
           : [['arm', 'An arm across the middle'], ['full', 'A lid over the whole toggle']]);
         if (!covers.some(([v]) => v === g.cover)) g.cover = /** @type {any} */ (covers[0][0]);
-        card.append(selectField('Covers', covers, g.cover, (v) => { g.cover = /** @type {any} */ (v); }));
-        if (g.kind === 'decora' && g.cover !== 'full') {
-          const p = document.createElement('p');
-          p.className = 'small mk-muted';
-          p.textContent = 'Cover the half that sticks out when the switch is set the way you want to keep it. Pressing that half is what would flip it.';
-          card.append(p);
-        }
-        card.append(selectField('Hinge', [['right', 'Hinge on the right'], ['left', 'Hinge on the left']], g.hinge, (v) => { g.hinge = /** @type {any} */ (v); }));
+        card.append(gangSelect(g, G_('cover'), 'Covers', covers));
+        if (g.kind === 'decora' && g.cover !== 'full') card.append(note('Cover the half that sticks out when the switch is set the way you want to keep it. Pressing that half is what would flip it.'));
+        card.append(gangSelect(g, G_('hinge', false), 'Hinge', [['right', 'Hinge on the right'], ['left', 'Hinge on the left']]));
         const bar = g.kind === 'decora' || g.cover === 'full' ? 'lid' : 'arm';
         if (S.printPlate) {
-          card.append(selectField('Label goes', [['lock', `On the lock’s ${bar}`], ['plate', 'On the plate']], g.labelOn, (v) => { g.labelOn = /** @type {any} */ (v); }));
+          card.append(gangSelect(g, G_('labelOn', false), 'Label goes', [['lock', `On the lock’s ${bar}`], ['plate', 'On the plate']]));
           card.append(textField('Label', g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
-          if (g.labelOn === 'plate') card.append(selectField('Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']], g.platePos, (v) => { g.platePos = /** @type {any} */ (v); }));
+          if (g.labelOn === 'plate') card.append(gangSelect(g, G_('platePos', false), 'Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']]));
         } else {
           card.append(textField(`Label on the ${bar}`, g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
         }
-        card.append(lockSizes(g));
         if (g.kind === 'toggle' && !S.printPlate) {
-          card.append(selectField('Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']], g.panel, (v) => { g.panel = /** @type {any} */ (v); }));
+          card.append(gangSelect(g, G_('panel'), 'Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']]));
           if (g.panel !== 'none') card.append(textField('Panel label', g.panelText, (v) => { g.panelText = v; }, 'Same as the arm', LABEL_PICKS));
         }
+        card.append(lockSizes(g));
       }
     }
-    if (S.printPlate && !(g.lock && (g.kind === 'toggle' || g.kind === 'decora')) && !(g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow')) {
+    if (S.printPlate && !(g.lock && LOCK_KINDS.includes(g.kind)) && !(g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow')) {
       card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : '', LABEL_PICKS));
-      if (g.kind !== 'blank') card.append(selectField('Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']], g.platePos, (v) => { g.platePos = /** @type {any} */ (v); }));
+      if (g.kind !== 'blank') card.append(gangSelect(g, G_('platePos', false), 'Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']]));
     }
     list.append(card);
   });
@@ -427,6 +615,7 @@ themeBtn.onclick = () => {
 let timer = 0;
 function schedule() {
   save();
+  record();
   clearTimeout(timer);
   timer = window.setTimeout(rebuild, 160);
 }
@@ -509,6 +698,7 @@ $('btn-export').onclick = async () => {
 
 // ---------- start
 renderGangs();
+current = snap();
 applyTheme();
 $('busy').hidden = false;
 Promise.all([loadManifold(), loadFonts()])

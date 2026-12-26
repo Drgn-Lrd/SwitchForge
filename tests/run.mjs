@@ -268,6 +268,18 @@ await test('two Decora locks fit side by side with the hinges facing out', () =>
   const r2 = buildAll(wasm, s);
   assert(r2.info.some((i) => /run into/.test(i.text)), 'a latch running into the next hinge should be reported');
 });
+await test('new locks start with printed hinge pins and the slim snap, set per gang', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle'), newGang('decora')];
+  for (const g of s.gangs) {
+    assert(g.lockSet.hingePin === 'printed' && g.lockSet.latchStyle === 'slim', `${g.kind}: ${g.lockSet.hingePin}, ${g.lockSet.latchStyle}`);
+    g.armText = '';
+  }
+  s.gangs[1].lockSet.hingePin = 'filament';
+  s.gangs[1].lockSet.strapT = 3;
+  const r = buildAll(wasm, s);
+  assert(r.info.some((i) => /printed hinge pins/i.test(i.text)) && r.info.some((i) => /filament/i.test(i.text)), r.info.map((i) => i.text).join(' | '));
+});
 await test('a lock on a printed plate sits on dowels, with matching holes in the plate', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle')];

@@ -19,15 +19,17 @@
     </div>
   </div>
   <div class="top-actions">
+    <button id="btn-undo" class="mk-btn" disabled title="Undo the last change">Undo</button>
+    <button id="btn-redo" class="mk-btn" disabled title="Redo">Redo</button>
     <button id="btn-theme" class="mk-btn">Theme: system</button>
     <button id="btn-export" class="mk-btn primary" disabled>Save 3MF</button>
   </div>
 </header>
 
 <main class="layout">
-  <aside class="side mk-panel" aria-label="Switches">
+  <aside class="side mk-panel" aria-label="Plate and gangs">
     <section>
-      <h2>Wall plate</h2>
+      <h2>Plate</h2>
       <div class="form">
         <div class="row2">
           <label>Gangs
@@ -48,8 +50,8 @@
       </div>
     </section>
     <section>
-      <h2>Switches</h2>
-      <p class="small mk-muted">Type a label with your phone’s emoji, or add an icon with the button. Icons show in the text as {name}.</p>
+      <h2>Gangs</h2>
+      <p class="small mk-muted">Pick a toggle, Decora, keystone ports or blank for each gang. Type a label with your phone’s emoji, or add an icon with the button. Icons show in the text as {name}. ↺ puts a setting back to its default. With more than one gang, Same on all keeps a setting matched across them; untick it to set that gang on its own.</p>
       <div id="gang-list" class="items"></div>
     </section>
   </aside>
@@ -92,23 +94,6 @@
         <label>Thicken thin lines <output id="o-thicken"></output><input id="thicken" type="range" min="0" max="0.3" step="0.02" value="0.06"></label>
       </div>
     </details>
-    <details class="sec">
-      <summary><h2>Hinge and strap</h2></summary>
-      <div class="form">
-        <label>Hinge pin
-          <select id="hinge-pin" class="mk-input">
-            <option value="filament">A piece of 1.75 mm filament</option>
-            <option value="printed">Printed pins that snap in once</option>
-          </select>
-        </label>
-        <div class="row2" id="pin-holes">
-          <label>Pin hole, frame <output id="o-pin-base"></output><input id="pin-base" type="range" min="1.8" max="2.2" step="0.05" value="1.95"></label>
-          <label>Pin hole, arm <output id="o-pin-arm"></output><input id="pin-arm" type="range" min="1.9" max="2.3" step="0.05" value="2.05"></label>
-        </div>
-        <label>Strap thickness <output id="o-strap"></output><input id="strap" type="range" min="2" max="4" step="0.2" value="2.4"></label>
-        <p class="small mk-muted">Each switch’s arm, lid and latch sizes are in its own card, under Lock sizes and latch.</p>
-      </div>
-    </details>
     <details class="sec" id="plate-settings">
       <summary><h2>Printed plate</h2></summary>
       <div class="form">
@@ -137,7 +122,7 @@
 
 <footer class="foot small mk-muted">
   <span>SwitchForge by Drgn_Lrd. Runs in your browser; nothing is uploaded. Icons by Lucide; emoji from Noto Emoji.</span>
-  <span data-site-version data-name="SwitchForge" data-version="0.5.0" data-updated="2026-12-26T19:16:00Z"></span>
+  <span data-site-version data-name="SwitchForge" data-version="0.6.0" data-updated="2026-12-26T19:35:00Z"></span>
   <span id="status"></span>
 </footer>
 <script type="module" src="js/app.js"></script>

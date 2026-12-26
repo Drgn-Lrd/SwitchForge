@@ -41,13 +41,17 @@ import { buildTags, TAG_DEFAULTS } from './tags.js';
  * @property {number} reach finger tab past the frame, mm
  * @property {'hook'|'slim'} latchStyle
  * @property {number} latch latch grip, mm (0: none)
+ * @property {'filament'|'printed'} hingePin
+ * @property {number} pinBase filament pin hole in the frame's knuckles, mm
+ * @property {number} pinArm filament pin hole in the arm's knuckle, mm
+ * @property {number} strapT strap thickness, mm
  */
 
 /** @param {string} kind @returns {LockSet} */
 export function defaultLockSet(kind) {
   return kind === 'decora'
-    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: 0.45, reach: 6, latchStyle: 'hook', latch: 0.5 }
-    : { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, coverFrac: 0.45, reach: 6, latchStyle: 'hook', latch: 0.5 };
+    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: 0.45, reach: 6, latchStyle: 'slim', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 }
+    : { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, coverFrac: 0.45, reach: 6, latchStyle: 'slim', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 };
 }
 
 export const BED = { x: 270, y: 270 }; // Snapmaker U1
@@ -91,10 +95,6 @@ export const DEFAULT_SETTINGS = {
   depth: 0.6,
   iconWeight: 2.4,
   thicken: 0.06,
-  pinBase: 1.95,
-  pinArm: 2.05,
-  hingePin: /** @type {'filament'|'printed'} */ ('filament'),
-  strapT: 2.4,
   plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
 };
 /** @typedef {typeof DEFAULT_SETTINGS} Settings */
@@ -119,12 +119,12 @@ export function lockOptions(s, g) {
     cover,
     hinge: g.hinge === 'left' ? 'left' : 'right',
     maxHalf: s.gangs.length > 1 ? GANG / 2 - 0.2 : Infinity,
-    pinBase: s.pinBase,
-    pinArm: s.pinArm,
-    hingePin: s.hingePin,
+    pinBase: L.pinBase,
+    pinArm: L.pinArm,
+    hingePin: L.hingePin,
     latch: L.latch,
     latchStyle: L.latchStyle,
-    strapT: s.strapT,
+    strapT: L.strapT,
     panel: kind === 'toggle' && !s.printPlate ? g.panel : 'none',
     mount: s.printPlate ? 'plate' : 'cover',
   };
@@ -211,7 +211,7 @@ export function buildAll(wasm, s, cache = new Map()) {
     }
     pins++;
     const lid = g.kind === 'decora' || o.cover === 'full' ? 'a lid' : 'an arm';
-    const pinText = s.hingePin === 'printed'
+    const pinText = o.hingePin === 'printed'
       ? `The ${lid.slice(lid.indexOf(' ') + 1)}'s printed hinge pins snap down the slots in the frame's knuckles, once, and then it turns.`
       : `The hinge pin is a ${pinLength(o)} mm piece of 1.75 mm filament.`;
     info.push({ text: L.plate
@@ -237,7 +237,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   if (s.printPlate) {
     const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '')
       : g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? '' : g.plateText);
-    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, plateText(g)), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: s.pinBase, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [],
+    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, plateText(g)), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: g.lockSet?.pinBase ?? 1.95, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [],
       aboveBelow: g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? [labelSpec(s, g.tagTop), labelSpec(s, g.tagBottom)] : undefined }));
     gangs.forEach((g, i) => {
       const used = g.label?.text.trim() || g.aboveBelow?.some((a) => a?.text.trim());

@@ -18,9 +18,14 @@ It runs entirely in your browser: nothing is uploaded.
   hanging into a pocket in the strap), or a slim snap (small pegs on both sides of the tab snap into dips in two springy
   posts on the frame). The raised frame ramps up from the strap at 45 degrees, and the strap is as wide on each side of
   the switch.
-- **Hinge:** a piece of 1.75 mm filament as the pin, or printed pins on the arm that snap down slots into the frame's
-  knuckles once and then turn.
-- **Per switch settings:** each switch's arm or lid sizes and latch are in its own card, folded away until you need them.
+- **Hinge:** printed pins on the arm that snap down slots into the frame's knuckles once and then turn (the default),
+  or a piece of 1.75 mm filament as the pin.
+- **Settings for each gang:** each gang's card (Gang 1, Gang 2 and so on) holds what's in it (toggle, Decora, keystone
+  or blank) and, folded away, its lock sizes, latch, hinge and strap.
+- **Back to the default, undo and redo:** every setting but the label wording has a ↺ button that puts it back to its
+  default, and Undo and Redo (or Ctrl+Z and Ctrl+Y) step through your changes.
+- **Same on all gangs:** with more than one gang, each gang setting has a Same on all box. Ticked, changing it on one
+  gang changes it on the others (sizes only among gangs of the same kind). Untick it to set a gang on its own.
 - **On a printed plate:** when you print the wall plate too, the lock drops its strap. Its frame sits right on the
   plate, held by 4 short pieces of 1.75 mm filament as dowels in matching holes (a drop of glue if you like).
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.
@@ -53,9 +58,11 @@ line up with every switch box.
 
 ## The hinge
 
-The hinge pin is a piece of 1.75 mm filament, cut to the length the page shows (22 mm for a toggle lock, 50 mm for a
-Decora lid). The frame's knuckles hold the pin (1.95 mm hole) and the arm turns on it (2.05 mm), both teardrop shaped
-so they print without supports. Every size is a slider, and the hook's grip is one too (0 turns it off).
+By default the arm has short printed pins at both ends of its knuckle. They snap down slots in the frame's knuckles
+once, and then the arm turns. Or pick a piece of 1.75 mm filament as the pin, cut to the length the page shows (22 mm
+for a toggle lock, 50 mm for a Decora lid): the frame's knuckles hold the pin (1.95 mm hole) and the arm turns on it
+(2.05 mm), both teardrop shaped so they print without supports. Every size is a slider, and the latch's grip is one
+too (0 turns it off). The latch starts as the slim snap; the snap hook is the other choice.
 
 ## Printing
 
