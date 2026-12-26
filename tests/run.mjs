@@ -16,7 +16,7 @@ import { buildPlate, PLATE_DEFAULTS, gangLabelBox, portLabelBoxes } from '../js/
 import { DEFAULT_SETTINGS, newGang, buildAll, BED } from '../js/model.js';
 import { layoutOnBed, write3mf } from '../js/export3mf.js';
 import { SWITCHES, SCREW, KEYSTONE, keystonePorts, gangCenters } from '../js/dims.js';
-import { meshBounds } from '../js/geom.js';
+import { meshBounds, rot2 } from '../js/geom.js';
 import { readFileSync } from 'node:fs';
 
 const here = (/** @type {string} */ p) => fileURLToPath(new URL(p, import.meta.url));
@@ -133,7 +133,7 @@ for (const kind of /** @type {('toggle'|'decora')[]} */ (['toggle', 'decora'])) 
       for (const mount of /** @type {('cover'|'plate')[]} */ (['cover', 'plate'])) {
         const panel = /** @type {'none'|'both'} */ (kind === 'toggle' && mount === 'cover' && cover === 'arm' && hinge === 'left' ? 'both' : 'none');
         combos.push({ kind, hinge, cover, mount, panel });
-        if (kind === 'toggle' && cover === 'arm') combos.push({ kind, hinge, cover, mount, panel: 'none', armHeight: 4.5 });
+        if (kind === 'toggle' && cover === 'arm') combos.push({ kind, hinge, cover, mount, panel: 'none', armHeight: 3.5 }, { kind, hinge, cover, mount, panel: 'none', armHeight: 9 });
       }
     }
   }
@@ -168,7 +168,17 @@ for (const c of combos) {
     const at45 = meshBounds(turnAbout(A, h.point, h.dir, 45));
     assert(at45.max[2] > meshBounds(A).max[2] + 3, 'the arm should swing out from the wall');
     // the latch: a finger hangs below the arm, close to the plate, and its hook sits under the nub
-    assert(meshBounds(A).min[2] < L.latch.hookTop + 0.01 && meshBounds(A).min[2] > 0.2, `latch finger reaches ${meshBounds(A).min[2].toFixed(2)}`);
+    if (L.latch.kind === 'hook') assert(meshBounds(A).min[2] < L.latch.hookTop + 0.01 && meshBounds(A).min[2] > 0.2, `latch finger reaches ${meshBounds(A).min[2].toFixed(2)}`);
+    else {
+      // a bump stands under the arm over the frame's free end, and the frame has a dip to take it
+      const [bx, by] = rot2(L.latch.bx, L.yH, L.turn);
+      const probe = wasm.Manifold.cube([1, 1, L.latch.g - 0.05]).translate([bx - 0.5, by - 0.5, o.armHeight - L.latch.g + 0.02]);
+      const SA = solid(A), SB = solid(B);
+      const ia = SA.intersect(probe), ib = SB.intersect(probe);
+      assert(ia.volume() > 0.05, 'no latch bump under the arm');
+      assert(ib.volume() < 0.01, 'no dip in the frame for the bump');
+      for (const m of [SA, SB, ia, ib, probe]) m.delete();
+    }
     // a half lid leaves the other half of the rocker uncovered
     if (c.kind === 'decora' && c.cover !== 'full') {
       const other = c.cover === 'bottom' ? [-10, 8, 20, 30] : [-10, -30, 20, -8];

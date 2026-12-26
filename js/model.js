@@ -69,12 +69,12 @@ export const DEFAULT_SETTINGS = {
   depth: 0.6,
   iconWeight: 2.4,
   thicken: 0.06,
-  toggle: { armHeight: 5, fullHeight: 10, windowW: 16, windowH: 32, armW: 10, reach: 6 },
+  toggle: { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, reach: 6 },
   decora: { armHeight: 7, reach: 6, coverFrac: 0.45 },
   pinBase: 1.95,
   pinArm: 2.05,
   latch: 0.5,
-  rev: 2, // settings saved before rev 2 had the toggle arm at 9 mm, too high to bear on the lever
+  rev: 3, // settings saved before rev 3 had the toggle arm higher than the lever's tip
   strapT: 2.4,
   plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
 };
@@ -146,6 +146,8 @@ export function buildAll(wasm, s, cache = new Map()) {
   const strapBoxes = [];
   /** @type {number[]} heights the labels in use have room for, for the letter height slider */
   const room = [];
+  /** @type {Set<string>} */
+  const latchKinds = new Set();
   let pins = 0;
   s.gangs.forEach((g, i) => {
     covered.push(null);
@@ -172,6 +174,7 @@ export function buildAll(wasm, s, cache = new Map()) {
     for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
     const L = res.layout;
     covered[i] = [L.strap[1], L.strap[3]];
+    if (L.latch) latchKinds.add(L.latch.kind);
     if (onLock && g.armText.trim()) room.push(L.armArea[3] - L.armArea[1]);
     for (const p of L.panels) if ((g.panelText || g.armText).trim()) room.push(p.box[3] - p.box[1] - 2.5);
     strapBoxes.push({ i, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]], open: [xs[i] + L.openEnd[0], L.openEnd[1]], hingeX: xs[i] + (o.hinge === 'right' ? -L.axisX : L.axisX) });
@@ -229,7 +232,8 @@ export function buildAll(wasm, s, cache = new Map()) {
     }
     stockPlate = cache.get(key);
   }
-  if (pins && s.latch > 0) info.push({ text: `A hook under ${pins > 1 ? 'each lock’s' : 'the'} finger tab snaps under a nub on the frame and holds it shut. Pull the tab out a little to open it.`, kind: 'ok' });
+  if (latchKinds.has('hook')) info.push({ text: `${latchKinds.has('bump') ? 'On the taller locks, a' : 'A'} hook under the finger tab snaps under a nub on the frame and holds it shut. Pull the tab out a little to open it.`, kind: 'ok' });
+  if (latchKinds.has('bump')) info.push({ text: `${latchKinds.has('hook') ? 'On the low locks, a' : 'A'} small bump under the arm clicks into a dip in the frame and holds it shut; a hook needs more height to flex. Lift the tab to open it.`, kind: 'ok' });
   if (pins && !s.printPlate) {
     info.push({ text: 'Screws: the plate’s two #6-32 screws go through the lock too, so use screws about 1/8 in (3 mm) longer than the plate’s own. 1/2 in usually works.', kind: 'ok' });
   }
