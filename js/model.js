@@ -28,7 +28,27 @@ import { buildTags, TAG_DEFAULTS } from './tags.js';
  * @property {string} plateText label on a printed plate
  * @property {'lock'|'plate'} labelOn with a lock and a printed plate: the label goes on the lock's arm or lid, or on the plate
  * @property {'below'|'above'} platePos
+ * @property {LockSet} lockSet this switch's lock sizes and latch
  */
+/**
+ * @typedef {object} LockSet
+ * @property {number} armHeight underside of the arm (toggle) or lid (Decora) above the plate, mm
+ * @property {number} fullHeight toggle: a full lid's underside above the plate, mm
+ * @property {number} windowW toggle window width, mm
+ * @property {number} windowH toggle window height, mm
+ * @property {number} armW toggle arm width, mm
+ * @property {number} coverFrac Decora: how much of the rocker a half lid covers
+ * @property {number} reach finger tab past the frame, mm
+ * @property {'hook'|'slim'} latchStyle
+ * @property {number} latch latch grip, mm (0: none)
+ */
+
+/** @param {string} kind @returns {LockSet} */
+export function defaultLockSet(kind) {
+  return kind === 'decora'
+    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: 0.45, reach: 6, latchStyle: 'hook', latch: 0.5 }
+    : { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, coverFrac: 0.45, reach: 6, latchStyle: 'hook', latch: 0.5 };
+}
 
 export const BED = { x: 270, y: 270 }; // Snapmaker U1
 
@@ -41,6 +61,7 @@ export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} 
     kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'right', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
     plateText: '', labelOn: 'lock', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
     tags: 'joined', tagHold: 'ring', tagTop: 'Internet {house-wifi}', tagBottom: '', portLabelStyle: 'beside',
+    lockSet: defaultLockSet(kind),
   };
 }
 
@@ -55,6 +76,7 @@ export function upgradeGang(g) {
   if (!['joined', 'separate', 'none'].includes(out.tags)) out.tags = 'joined';
   if (out.tagHold !== 'screw') out.tagHold = 'ring';
   if (out.portLabelStyle !== 'aboveBelow') out.portLabelStyle = 'beside';
+  out.lockSet = { ...defaultLockSet(out.kind), ...(g?.lockSet ?? {}) };
   while (out.portTexts.length < 6) out.portTexts.push('');
   return out;
 }
@@ -69,13 +91,9 @@ export const DEFAULT_SETTINGS = {
   depth: 0.6,
   iconWeight: 2.4,
   thicken: 0.06,
-  toggle: { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, reach: 6 },
-  decora: { armHeight: 7, reach: 6, coverFrac: 0.45 },
   pinBase: 1.95,
   pinArm: 2.05,
-  latch: 0.5,
-  latchStyle: /** @type {'hook'|'pegs'} */ ('hook'),
-  rev: 3, // settings saved before rev 3 had the toggle arm higher than the lever's tip
+  hingePin: /** @type {'filament'|'printed'} */ ('filament'),
   strapT: 2.4,
   plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
 };
@@ -88,22 +106,24 @@ export function lockOptions(s, g) {
   let cover = g.cover;
   if (kind === 'toggle' && cover !== 'full') cover = 'arm';
   if (kind === 'decora' && cover === 'arm') cover = 'bottom';
+  const L = g.lockSet ?? defaultLockSet(kind);
   /** @type {import('./lock.js').LockOptions} */
   const o = {
     ...base,
-    windowW: kind === 'toggle' ? s.toggle.windowW : base.windowW,
-    windowH: kind === 'toggle' ? s.toggle.windowH : base.windowH,
-    armW: kind === 'toggle' ? s.toggle.armW : base.armW,
-    reach: kind === 'toggle' ? s.toggle.reach : s.decora.reach,
-    armHeight: kind === 'toggle' ? (cover === 'full' ? s.toggle.fullHeight : s.toggle.armHeight) : s.decora.armHeight,
-    coverFrac: s.decora.coverFrac,
+    windowW: kind === 'toggle' ? L.windowW : base.windowW,
+    windowH: kind === 'toggle' ? L.windowH : base.windowH,
+    armW: kind === 'toggle' ? L.armW : base.armW,
+    reach: L.reach,
+    armHeight: kind === 'toggle' && cover === 'full' ? L.fullHeight : L.armHeight,
+    coverFrac: L.coverFrac,
     cover,
     hinge: g.hinge === 'left' ? 'left' : 'right',
     maxHalf: s.gangs.length > 1 ? GANG / 2 - 0.2 : Infinity,
     pinBase: s.pinBase,
     pinArm: s.pinArm,
-    latch: s.latch,
-    latchStyle: s.latchStyle,
+    hingePin: s.hingePin,
+    latch: L.latch,
+    latchStyle: L.latchStyle,
     strapT: s.strapT,
     panel: kind === 'toggle' && !s.printPlate ? g.panel : 'none',
     mount: s.printPlate ? 'plate' : 'cover',
@@ -191,9 +211,12 @@ export function buildAll(wasm, s, cache = new Map()) {
     }
     pins++;
     const lid = g.kind === 'decora' || o.cover === 'full' ? 'a lid' : 'an arm';
+    const pinText = s.hingePin === 'printed'
+      ? `The ${lid.slice(lid.indexOf(' ') + 1)}'s printed hinge pins snap down the slots in the frame's knuckles, once, and then it turns.`
+      : `The hinge pin is a ${pinLength(o)} mm piece of 1.75 mm filament.`;
     info.push({ text: L.plate
-      ? `${tag(i)}${SWITCHES[g.kind].name} lock: a frame that sits on the printed plate and ${lid}. The hinge pin is a ${pinLength(o)} mm piece of 1.75 mm filament, and 4 more pieces, 4 mm each, are dowels that hold the frame to the plate (add a drop of glue if you like).`
-      : `${tag(i)}${SWITCHES[g.kind].name} lock: a base and ${lid}, joined by a ${pinLength(o)} mm piece of 1.75 mm filament as the hinge pin.`, kind: 'ok' });
+      ? `${tag(i)}${SWITCHES[g.kind].name} lock: a frame that sits on the printed plate and ${lid}. ${pinText} 4 pieces of 1.75 mm filament, 4 mm each, are dowels that hold the frame to the plate (add a drop of glue if you like).`
+      : `${tag(i)}${SWITCHES[g.kind].name} lock: a base and ${lid}. ${pinText}`, kind: 'ok' });
 
   });
   // neighbors: covers that touch, or an arm that opens onto the next cover
@@ -237,9 +260,8 @@ export function buildAll(wasm, s, cache = new Map()) {
     }
     stockPlate = cache.get(key);
   }
-  const lidWord = `${pins > 1 ? 'arms and lids' : s.gangs.some((g) => g.lock && (g.kind === 'decora' || g.cover === 'full')) ? 'lid' : 'arm'}`;
-  if (latchKinds.has('hook')) info.push({ text: `A hook on a springy finger under the tab snaps under a nub on the frame's side and holds the ${lidWord} shut. Pull the tab out a little to open.${shallow ? ' On a low arm the finger is short, so its hook is made shallower to let it bend.' : ''}`, kind: 'ok' });
-  if (latchKinds.has('pegs')) info.push({ text: `Two line-up pegs on the frame fit holes under the ${lidWord} and keep ${pins > 1 ? 'them' : 'it'} centered. There's no latch, so ${pins > 1 ? 'they rest' : 'it rests'} closed.`, kind: 'ok' });
+  if (latchKinds.has('hook')) info.push({ text: `Snap hook: a springy finger under the tab hooks under a nub at the foot of the frame's ramp. Pull the tab out a little to open.${shallow ? ' On a low arm the finger is short, so its hook is made shallower to let it bend.' : ''}`, kind: 'ok' });
+  if (latchKinds.has('slim')) info.push({ text: 'Slim snap: small pegs on both sides of the tab snap into dips in two springy posts on the frame. Lift the tab to open.', kind: 'ok' });
   if (pins && !s.printPlate) {
     info.push({ text: 'Screws: the plate’s two #6-32 screws go through the lock too, so use screws about 1/8 in (3 mm) longer than the plate’s own. 1/2 in usually works.', kind: 'ok' });
   }

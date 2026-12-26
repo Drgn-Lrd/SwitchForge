@@ -75,8 +75,8 @@
   </div>
 
   <aside class="side mk-panel" aria-label="Settings">
-    <section>
-      <h2>Labels</h2>
+    <details class="sec" open>
+      <summary><h2>Labels</h2></summary>
       <div class="form">
         <label>Font <select id="font" class="mk-input"></select></label>
         <label>Label
@@ -91,53 +91,26 @@
         <label>Icon line weight <output id="o-iconw"></output><input id="iconw" type="range" min="1.5" max="3.5" step="0.1" value="2.4"></label>
         <label>Thicken thin lines <output id="o-thicken"></output><input id="thicken" type="range" min="0" max="0.3" step="0.02" value="0.06"></label>
       </div>
-    </section>
-    <section>
-      <h2>Toggle lock</h2>
+    </details>
+    <details class="sec">
+      <summary><h2>Hinge and strap</h2></summary>
       <div class="form">
-        <label>Arm height above the plate <output id="o-t-arm"></output><input id="t-arm" type="range" min="3.5" max="14" step="0.5" value="4"></label>
-        <p class="small mk-muted">The arm sits low across the middle, lower than the lever’s tip, and bears on the lever just above where it comes out, so the lever can’t swing past it. If the arm won’t close over the lever, make it narrower or raise it a little.</p>
-        <div class="row2">
-          <label>Window width <output id="o-t-ww"></output><input id="t-ww" type="range" min="12" max="24" step="0.5" value="16"></label>
-          <label>Window height <output id="o-t-wh"></output><input id="t-wh" type="range" min="24" max="40" step="0.5" value="32"></label>
-        </div>
-        <div class="row2">
-          <label>Arm width <output id="o-t-aw"></output><input id="t-aw" type="range" min="6" max="20" step="0.5" value="8"></label>
-          <label>Finger tab <output id="o-t-reach"></output><input id="t-reach" type="range" min="0" max="16" step="1" value="6"></label>
-        </div>
-        <label>Full lid height above the plate <output id="o-t-full"></output><input id="t-full" type="range" min="7" max="24" step="0.5" value="10"></label>
-        <p class="small mk-muted">For a lid over the whole toggle: set it a little more than the toggle’s tip sticks out, so it covers the toggle without touching it.</p>
-      </div>
-    </section>
-    <section>
-      <h2>Decora lock</h2>
-      <div class="form">
-        <label>Lid height above the plate <output id="o-d-arm"></output><input id="d-arm" type="range" min="4" max="14" step="0.5" value="7"></label>
-        <p class="small mk-muted">Measure how far the raised end of the rocker sticks out from the plate, and set this 1 to 2 mm more.</p>
-        <label>Half lid covers <output id="o-d-cover"></output><input id="d-cover" type="range" min="0.25" max="0.6" step="0.05" value="0.45"></label>
-        <label>Finger tab <output id="o-d-reach"></output><input id="d-reach" type="range" min="0" max="16" step="1" value="6"></label>
-      </div>
-    </section>
-    <section>
-      <h2>Hinge and snap</h2>
-      <div class="form">
-        <div class="row2">
+        <label>Hinge pin
+          <select id="hinge-pin" class="mk-input">
+            <option value="filament">A piece of 1.75 mm filament</option>
+            <option value="printed">Printed pins that snap in once</option>
+          </select>
+        </label>
+        <div class="row2" id="pin-holes">
           <label>Pin hole, frame <output id="o-pin-base"></output><input id="pin-base" type="range" min="1.8" max="2.2" step="0.05" value="1.95"></label>
           <label>Pin hole, arm <output id="o-pin-arm"></output><input id="pin-arm" type="range" min="1.9" max="2.3" step="0.05" value="2.05"></label>
         </div>
-        <label>Latch
-          <select id="latch-style" class="mk-input">
-            <option value="hook">A snap hook on the tab</option>
-            <option value="pegs">Two line-up pegs, no latch</option>
-          </select>
-        </label>
-        <label>Latch grip <output id="o-catch"></output><input id="catch" type="range" min="0" max="0.9" step="0.1" value="0.5"></label>
-        <p class="small mk-muted">How far the hook reaches under its nub. More holds tighter; 0 leaves the hook off. The line-up pegs just keep the arm centered.</p>
         <label>Strap thickness <output id="o-strap"></output><input id="strap" type="range" min="2" max="4" step="0.2" value="2.4"></label>
+        <p class="small mk-muted">Each switch’s arm, lid and latch sizes are in its own card, under Lock sizes and latch.</p>
       </div>
-    </section>
-    <section id="plate-settings">
-      <h2>Printed plate</h2>
+    </details>
+    <details class="sec" id="plate-settings">
+      <summary><h2>Printed plate</h2></summary>
       <div class="form">
         <label>Depth off the wall <output id="o-p-depth"></output><input id="p-depth" type="range" min="4" max="8" step="0.5" value="5.5"></label>
         <label>Face thickness <output id="o-p-face"></output><input id="p-face" type="range" min="2" max="3.6" step="0.2" value="2.6"></label>
@@ -145,7 +118,7 @@
         <label>Keystone opening fit <output id="o-p-jackfit"></output><input id="p-jackfit" type="range" min="-0.3" max="0.5" step="0.05" value="0"></label>
         <p class="small mk-muted">Keystone openings are 14.9 × 19.2 mm, the size every keystone jack is made for. If a jack is tight, widen the fit a little.</p>
       </div>
-    </section>
+    </details>
     <section>
       <h2>Result</h2>
       <ul id="result" class="result"></ul>
@@ -164,7 +137,7 @@
 
 <footer class="foot small mk-muted">
   <span>SwitchForge by Drgn_Lrd. Runs in your browser; nothing is uploaded. Icons by Lucide; emoji from Noto Emoji.</span>
-  <span data-site-version data-name="SwitchForge" data-version="0.4.6" data-updated="2026-12-26T18:59:00Z"></span>
+  <span data-site-version data-name="SwitchForge" data-version="0.5.0" data-updated="2026-12-26T19:16:00Z"></span>
   <span id="status"></span>
 </footer>
 <script type="module" src="js/app.js"></script>

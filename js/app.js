@@ -6,7 +6,7 @@ import { loadManifold } from '../../mesh-kit/v0.7.1/src/csg.js';
 import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
 import { FONTS, loadFonts } from './label.js';
 import { ICON_GROUPS, getIcon, isBuiltIn, loadAllIcons, allLoaded, searchIcons, iconTokens } from './icons.js';
-import { DEFAULT_SETTINGS, newGang, buildAll, BED, LABEL_PICKS } from './model.js';
+import { DEFAULT_SETTINGS, newGang, defaultLockSet, buildAll, BED, LABEL_PICKS } from './model.js';
 import { layoutOnBed, write3mf } from './export3mf.js';
 import { Viewer } from './viewer.js';
 
@@ -43,18 +43,8 @@ const SLIDERS = [
   ['depth', 'depth', 'o-depth', (v) => `${v.toFixed(1)} mm`],
   ['iconw', 'iconWeight', 'o-iconw', (v) => v.toFixed(1)],
   ['thicken', 'thicken', 'o-thicken', (v) => (v ? `${v.toFixed(2)} mm` : 'off')],
-  ['t-arm', 'toggle.armHeight', 'o-t-arm', (v) => `${v} mm`],
-  ['t-ww', 'toggle.windowW', 'o-t-ww', (v) => `${v} mm`],
-  ['t-wh', 'toggle.windowH', 'o-t-wh', (v) => `${v} mm`],
-  ['t-aw', 'toggle.armW', 'o-t-aw', (v) => `${v} mm`],
-  ['t-reach', 'toggle.reach', 'o-t-reach', (v) => `${v} mm`],
-  ['d-arm', 'decora.armHeight', 'o-d-arm', (v) => `${v} mm`],
-  ['d-reach', 'decora.reach', 'o-d-reach', (v) => `${v} mm`],
   ['pin-base', 'pinBase', 'o-pin-base', (v) => `${v.toFixed(2)} mm`],
   ['pin-arm', 'pinArm', 'o-pin-arm', (v) => `${v.toFixed(2)} mm`],
-  ['catch', 'latch', 'o-catch', (v) => (v ? `${v.toFixed(1)} mm` : 'off')],
-  ['t-full', 'toggle.fullHeight', 'o-t-full', (v) => `${v} mm`],
-  ['d-cover', 'decora.coverFrac', 'o-d-cover', (v) => `${Math.round(v * 100)}% of the rocker`],
   ['strap', 'strapT', 'o-strap', (v) => `${v.toFixed(1)} mm`],
   ['p-depth', 'plate.depth', 'o-p-depth', (v) => `${v} mm`],
   ['p-face', 'plate.face', 'o-p-face', (v) => `${v.toFixed(1)} mm`],
@@ -83,9 +73,10 @@ const fontSel = /** @type {HTMLSelectElement} */ ($('font'));
 for (const f of FONTS) fontSel.add(new Option(f.name, f.id));
 fontSel.value = S.font;
 fontSel.onchange = () => { S.font = fontSel.value; schedule(); };
-const latchSel = /** @type {HTMLSelectElement} */ ($('latch-style'));
-latchSel.value = S.latchStyle;
-latchSel.onchange = () => { S.latchStyle = /** @type {any} */ (latchSel.value); schedule(); };
+const pinSel = /** @type {HTMLSelectElement} */ ($('hinge-pin'));
+pinSel.value = S.hingePin;
+$('pin-holes').hidden = S.hingePin === 'printed';
+pinSel.onchange = () => { S.hingePin = /** @type {any} */ (pinSel.value); $('pin-holes').hidden = S.hingePin === 'printed'; schedule(); };
 const modeSel = /** @type {HTMLSelectElement} */ ($('label-mode'));
 modeSel.value = S.labelMode;
 modeSel.onchange = () => { S.labelMode = /** @type {any} */ (modeSel.value); schedule(); };
@@ -159,6 +150,69 @@ function selectField(label, opts, value, set) {
   return wrap;
 }
 
+/**
+ * A slider that updates the model as it moves, without redrawing the card.
+ * @param {string} label @param {number} min @param {number} max @param {number} step @param {number} value
+ * @param {(v: number) => string} fmt @param {(v: number) => void} set
+ */
+function sliderField(label, min, max, step, value, fmt, set) {
+  const wrap = document.createElement('label');
+  const out = document.createElement('output');
+  out.textContent = fmt(value);
+  const el = document.createElement('input');
+  el.type = 'range';
+  el.min = String(min); el.max = String(max); el.step = String(step); el.value = String(value);
+  el.addEventListener('input', () => { const v = Number(el.value); out.textContent = fmt(v); set(v); schedule(); });
+  wrap.append(label + ' ', out, el);
+  return wrap;
+}
+/** @param {string} text */
+function note(text) {
+  const p = document.createElement('p');
+  p.className = 'small mk-muted';
+  p.textContent = text;
+  return p;
+}
+
+/** Which switches have Lock sizes and latch unfolded, so it stays open when the card redraws. */
+const openSizes = new Set();
+/** A switch's lock sizes and latch, folded away. @param {import('./model.js').GangChoice} g */
+function lockSizes(g) {
+  const L = g.lockSet;
+  const mm = (/** @type {number} */ v) => `${v} mm`;
+  const d = document.createElement('details');
+  d.className = 'sub';
+  d.open = openSizes.has(g);
+  d.ontoggle = () => { if (d.open) openSizes.add(g); else openSizes.delete(g); };
+  const sum = document.createElement('summary');
+  sum.textContent = 'Lock sizes and latch';
+  d.append(sum);
+  const lid = g.kind === 'decora' || g.cover === 'full';
+  if (g.kind === 'toggle') {
+    if (g.cover === 'full') {
+      d.append(sliderField('Lid height above the plate', 7, 24, 0.5, L.fullHeight, mm, (v) => { L.fullHeight = v; }));
+      d.append(note('Set it a little more than the toggle’s tip sticks out, so the lid covers the toggle without touching it.'));
+    } else {
+      d.append(sliderField('Arm height above the plate', 3.5, 14, 0.5, L.armHeight, mm, (v) => { L.armHeight = v; }));
+      d.append(note('The arm sits lower than the lever’s tip and bears on the lever, so it can’t swing past. If the arm won’t close over the lever, make it narrower or raise it a little.'));
+      d.append(sliderField('Arm width', 6, 20, 0.5, L.armW, mm, (v) => { L.armW = v; }));
+    }
+    d.append(sliderField('Window width', 12, 24, 0.5, L.windowW, mm, (v) => { L.windowW = v; }));
+    d.append(sliderField('Window height', 24, 40, 0.5, L.windowH, mm, (v) => { L.windowH = v; }));
+  } else {
+    d.append(sliderField('Lid height above the plate', 4, 14, 0.5, L.armHeight, mm, (v) => { L.armHeight = v; }));
+    d.append(note('Measure how far the raised end of the rocker sticks out from the plate, and set this 1 to 2 mm more.'));
+    if (g.cover !== 'full') d.append(sliderField('Half lid covers', 0.25, 0.6, 0.05, L.coverFrac, (v) => `${Math.round(v * 100)}% of the rocker`, (v) => { L.coverFrac = v; }));
+  }
+  d.append(sliderField('Finger tab', 0, 16, 1, L.reach, mm, (v) => { L.reach = v; }));
+  d.append(selectField('Latch', [['hook', 'Snap hook on the tab'], ['slim', 'Slim snap: pegs on the tab into posts']], L.latchStyle, (v) => { L.latchStyle = /** @type {any} */ (v); }));
+  d.append(sliderField('Latch grip', 0, 0.9, 0.1, L.latch, (v) => (v ? `${v.toFixed(1)} mm` : 'off'), (v) => { L.latch = v; }));
+  d.append(note(L.latchStyle === 'slim'
+    ? `How far the pegs stand out from the ${lid ? 'lid' : 'arm'}'s sides (the slim snap uses up to 0.35 mm). 0 leaves the latch off.`
+    : 'How far the hook reaches under its nub. More holds tighter; 0 leaves the latch off.'));
+  return d;
+}
+
 function renderGangs() {
   const list = $('gang-list');
   list.textContent = '';
@@ -172,6 +226,7 @@ function renderGangs() {
     card.append(selectField('Switch', [['toggle', 'Toggle'], ['decora', 'Decora rocker'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank (no switch)']], g.kind, (v) => {
       const kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ (v);
       if (kind !== g.kind && (g.armText === newGang(g.kind).armText)) g.armText = newGang(kind).armText;
+      if (kind !== g.kind) g.lockSet = defaultLockSet(kind);
       g.kind = kind;
       if (kind === 'blank' || kind === 'keystone') g.lock = false;
       if (kind === 'toggle' && g.hinge === 'top') g.hinge = 'left';
@@ -234,6 +289,7 @@ function renderGangs() {
         } else {
           card.append(textField(`Label on the ${bar}`, g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
         }
+        card.append(lockSizes(g));
         if (g.kind === 'toggle' && !S.printPlate) {
           card.append(selectField('Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']], g.panel, (v) => { g.panel = /** @type {any} */ (v); }));
           if (g.panel !== 'none') card.append(textField('Panel label', g.panelText, (v) => { g.panelText = v; }, 'Same as the arm', LABEL_PICKS));

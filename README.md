@@ -14,9 +14,13 @@ It runs entirely in your browser: nothing is uploaded.
 - **Decora lock cover:** the same idea for rocker switches. By default the lid covers only the half of the rocker that
   sticks out when the switch is set the way you want to keep it (top or bottom, 25 to 60% of the rocker), so the switch
   still shows. A lid over the whole rocker is a choice too. The hinge goes on the left or the right.
-- **Latch:** a springy finger under the tab hooks under a nub on the strap's edge, so the lock stays shut until you pull
-  the tab out a little. Or choose two line-up pegs that keep the arm centered, with no latch, like store-bought locks.
-  The raised frame ramps up from the strap at 45 degrees, and the strap is as wide on each side of the switch.
+- **Latch, per switch:** a snap hook (a springy finger under the tab hooks under a nub at the foot of the frame's ramp,
+  hanging into a pocket in the strap), or a slim snap (small pegs on both sides of the tab snap into dips in two springy
+  posts on the frame). The raised frame ramps up from the strap at 45 degrees, and the strap is as wide on each side of
+  the switch.
+- **Hinge:** a piece of 1.75 mm filament as the pin, or printed pins on the arm that snap down slots into the frame's
+  knuckles once and then turn.
+- **Per switch settings:** each switch's arm or lid sizes and latch are in its own card, folded away until you need them.
 - **On a printed plate:** when you print the wall plate too, the lock drops its strap. Its frame sits right on the
   plate, held by 4 short pieces of 1.75 mm filament as dowels in matching holes (a drop of glue if you like).
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.

@@ -133,15 +133,15 @@ for (const kind of /** @type {('toggle'|'decora')[]} */ (['toggle', 'decora'])) 
       for (const mount of /** @type {('cover'|'plate')[]} */ (['cover', 'plate'])) {
         const panel = /** @type {'none'|'both'} */ (kind === 'toggle' && mount === 'cover' && cover === 'arm' && hinge === 'left' ? 'both' : 'none');
         combos.push({ kind, hinge, cover, mount, panel });
-        combos.push({ kind, hinge, cover, mount, panel: 'none', latchStyle: 'pegs' });
+        combos.push({ kind, hinge, cover, mount, panel: 'none', latchStyle: 'slim' }, { kind, hinge, cover, mount, panel: 'none', hingePin: 'printed' });
         if (kind === 'toggle' && cover === 'arm') combos.push({ kind, hinge, cover, mount, panel: 'none', armHeight: 3.5 }, { kind, hinge, cover, mount, panel: 'none', armHeight: 9 });
       }
     }
   }
 }
 for (const c of combos) {
-  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}${/** @type {any} */ (c).armHeight ? `, arm at ${/** @type {any} */ (c).armHeight} mm` : ''}${/** @type {any} */ (c).latchStyle ? ', line-up pegs' : ''}`, () => {
-    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: /** @type {any} */ (c).armHeight ?? (c.kind === 'toggle' && c.cover === 'full' ? 10 : LOCK_DEFAULTS[c.kind].armHeight), latchStyle: /** @type {any} */ (c).latchStyle ?? 'hook' };
+  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}${/** @type {any} */ (c).armHeight ? `, arm at ${/** @type {any} */ (c).armHeight} mm` : ''}${/** @type {any} */ (c).latchStyle ? ', slim snap' : ''}${/** @type {any} */ (c).hingePin ? ', printed hinge pins' : ''}`, () => {
+    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: /** @type {any} */ (c).armHeight ?? (c.kind === 'toggle' && c.cover === 'full' ? 10 : LOCK_DEFAULTS[c.kind].armHeight), latchStyle: /** @type {any} */ (c).latchStyle ?? 'hook', hingePin: /** @type {any} */ (c).hingePin ?? 'filament' };
     const L = lockLayout(o);
     const r = buildLock(wasm, o, { arm: spec(c.kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring {cctv}'), panel: spec('Ring') });
     assert(!r.notes.filter((n) => !/hook's finger/.test(n)).length, r.notes.join(' '));
@@ -171,14 +171,21 @@ for (const c of combos) {
     // the latch: a finger hangs below the arm, close to the plate, and its hook sits under the nub
     // the latch: a hook on a finger under the tab, or pegs on the frame's top with a hole in the arm over each one
     if (L.latch.kind === 'hook') assert(meshBounds(A).min[2] < L.latch.hookTop + 0.01 && meshBounds(A).min[2] > 0.2, `latch finger reaches ${meshBounds(A).min[2].toFixed(2)}`);
-    else for (const ny of L.latch.ys) {
-      const [bx, by] = rot2(L.latch.bx, ny, L.turn);
-      const probe = wasm.Manifold.cube([0.6, 0.6, 1.0]).translate([bx - 0.3, by - 0.3, o.armHeight + 0.05]);
-      const SA = solid(A), SB = solid(B);
-      const ia = SA.intersect(probe), ib = SB.intersect(probe);
-      assert(ib.volume() > 0.01, 'no line-up peg on the frame');
-      assert(ia.volume() < 0.001, 'no hole in the arm for the peg');
-      for (const m of [SA, SB, ia, ib, probe]) m.delete();
+    else {
+      // slim snap: a peg on each side of the arm's tip, each sitting in a dip in a post on the frame, clear of it
+      const la = L.latch;
+      for (const sy of [-1, 1]) {
+        const ye = sy > 0 ? L.band[1] : L.band[0];
+        const [px, py] = rot2(la.bx, ye + sy * la.g * 0.5, L.turn);
+        const probe = wasm.Manifold.cube([0.3, 0.3, 0.3]).translate([px - 0.15, py - 0.15, la.zp - 0.15]);
+        const [qx, qy] = rot2(la.bx, ye + sy * (la.gap + la.pt / 2), L.turn);
+        const post = wasm.Manifold.cube([0.6, 0.6, 0.6]).translate([qx - 0.3, qy - 0.3, o.armHeight + 0.2]);
+        const SA = solid(A), SB = solid(B);
+        const ia = SA.intersect(probe), ib = SB.intersect(post);
+        assert(ia.volume() > 0.005, 'no snap peg on the arm');
+        assert(ib.volume() > 0.05, 'no snap post on the frame');
+        for (const m of [SA, SB, ia, ib, probe, post]) m.delete();
+      }
     }
     // the strap is as wide on the free side as on the hinge side
     if (c.mount === 'cover') assert(Math.abs(L.strap[0] + L.strap[2]) < 0.01, `strap runs ${L.strap[0].toFixed(1)} to ${L.strap[2].toFixed(1)}`);
@@ -192,7 +199,8 @@ for (const c of combos) {
       S2.delete(); ii.delete(); probe.delete();
     }
     if (c.mount === 'plate') assert(L.dowels.length === 4, 'no dowels');
-    // the pin hole runs clear through both parts
+    // the pin hole runs clear through both parts (filament pin)
+    if (o.hingePin !== 'printed') {
     const pinR = 0.85;
     const pin = wasm.Manifold.cylinder(L.Lh + 2, pinR, pinR, 24).rotate([-90, 0, 0]).translate([L.axisX, L.yH - L.Lh / 2 - 1, L.zc]).rotate([0, 0, L.turn]);
     for (const [nm, m] of [['base', B], ['arm', A]]) {
@@ -202,6 +210,11 @@ for (const c of combos) {
       S.delete(); i.delete();
     }
     pin.delete();
+    } else {
+      // printed pins: the arm reaches into each frame knuckle
+      const ab = meshBounds(A);
+      assert(ab.max[1] - ab.min[1] > L.Lh - 2 * 5 - 0.6, 'no printed pins on the arm');
+    }
     // the window leaves the switch free
     const sw = SWITCHES[c.kind];
     const op = /** @type {{ w: number, h: number }} */ (sw.opening);
@@ -286,7 +299,7 @@ await test('the letter height tops out at the arm, 1/2 mm in from each edge', ()
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle')];
   const r = buildAll(wasm, s);
-  assert(Math.abs(/** @type {number} */ (r.labelRoom) - (s.toggle.armW - 1)) < 0.01, `room ${r.labelRoom}`);
+  assert(Math.abs(/** @type {number} */ (r.labelRoom) - (s.gangs[0].lockSet.armW - 1)) < 0.01, `room ${r.labelRoom}`);
 });
 await test('with a printed plate the label can go on the plate instead of the arm', () => {
   const s = structuredClone(DEFAULT_SETTINGS);

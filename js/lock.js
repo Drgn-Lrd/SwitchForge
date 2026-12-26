@@ -32,9 +32,12 @@ import { labelShape, labelSolid } from './label.js';
  * @property {number} strapT strap thickness, mm
  * @property {number} pinBase pin hole in the frame's knuckles (holds the pin), mm
  * @property {number} pinArm pin hole in the arm's knuckle (turns on the pin), mm
- * @property {number} latch hook latch grip: how far the hook reaches under its nub, mm (0: no hook)
- * @property {'hook'|'pegs'} latchStyle hook: a springy finger at the tab's end hooks under a nub on the frame's side;
- *   pegs: two line-up pegs on the frame fit into holes under the arm and keep it centered, with no latch
+ * @property {'filament'|'printed'} hingePin filament: a piece of 1.75 mm filament through all the knuckles;
+ *   printed: short pins on the arm's knuckle snap down slots into holes in the frame's knuckles
+ * @property {number} latch latch grip: how far the hook reaches under its nub, or how far the slim snap's pegs
+ *   stand out from the arm, mm (0: no latch)
+ * @property {'hook'|'slim'} latchStyle hook: a springy finger at the tab's end hooks under a nub on the frame's side;
+ *   slim: small pegs on both sides of the arm's tip snap into dips in two springy posts on the frame
  * @property {'none'|'below'|'above'|'both'} panel label panels on the strap (toggle)
  * @property {number} panelH label panel height, mm
  * @property {number} [maxHalf] the strap reaches no farther than this from the switch's center on either side, mm
@@ -47,11 +50,11 @@ import { labelShape, labelSolid } from './label.js';
 export const LOCK_DEFAULTS = {
   toggle: {
     kind: 'toggle', hinge: 'right', cover: 'arm', coverFrac: 0.45, armHeight: 4, windowW: 16, windowH: 32, wall: 3, armT: 3, armW: 8, reach: 6,
-    strapT: 2.4, pinBase: 1.95, pinArm: 2.05, latch: 0.5, latchStyle: 'hook', panel: 'none', panelH: 16, mount: 'cover',
+    strapT: 2.4, pinBase: 1.95, pinArm: 2.05, latch: 0.5, latchStyle: 'hook', hingePin: 'filament', panel: 'none', panelH: 16, mount: 'cover',
   },
   decora: {
     kind: 'decora', hinge: 'right', cover: 'bottom', coverFrac: 0.45, armHeight: 7, windowW: 34, windowH: 67.4, wall: 2.4, armT: 3, armW: 0, reach: 6,
-    strapT: 2.4, pinBase: 1.95, pinArm: 2.05, latch: 0.5, latchStyle: 'hook', panel: 'none', panelH: 16, mount: 'cover',
+    strapT: 2.4, pinBase: 1.95, pinArm: 2.05, latch: 0.5, latchStyle: 'hook', hingePin: 'filament', panel: 'none', panelH: 16, mount: 'cover',
   },
 };
 
@@ -61,6 +64,9 @@ const KC = 1.24; // how far the arm knuckle's flat top reaches back from the pin
 const PAD_R = 2.6; // dowel pads at the frame's corners, plate mount
 const PAD_H = 3;
 const DOWEL_DEPTH = 2.5; // dowel hole depth in each pad
+const PIN_R = 1.0; // printed hinge pins
+const PIN_L = 1.4; // how far each printed pin reaches into the frame's knuckle
+const SLOT_W = 1.7; // the slot it snaps down, a little narrower than the pin
 
 /**
  * @typedef {object} LabelSpec
@@ -121,7 +127,7 @@ export function lockLayout(o) {
   // A short finger (a low arm) can't bend far, so its hook is made shallower.
   /** @type {any} */
   let hk = null;
-  if (o.latchStyle !== 'pegs' && o.latch > 0) {
+  if (o.latchStyle !== 'slim' && o.latch > 0) {
     const hookBot0 = 0.3;
     const Lf = o.armHeight - hookBot0;
     const ftMin = 0.9;
@@ -134,9 +140,10 @@ export function lockLayout(o) {
     const ft = Math.min(1.8, Math.max(ftMin, (0.025 * Lf * Lf) / (1.5 * g)));
     hk = { kind: 'hook', g, shallow: g < o.latch - 0.01, nubP, zNb, ft, fw: Math.min(bandH - 2, 14), hookTop, hookP, hookBot, Lf, extra: nubP + 0.15 + ft };
   }
-  const cap = (o.maxHalf ?? Infinity) - (hk ? hk.extra : 0); // farthest the strap's free edge may go
-  // the raised frame ramps up from the strap (or plate) at 45 degrees, except on the hinge side
-  const ramp = Math.max(0, Math.min(3, o.armHeight - baseZ - 0.3, cap - Xo));
+  const cap = o.maxHalf ?? Infinity; // farthest the strap's free edge may go
+  // the raised frame ramps up from the strap (or plate) at 45 degrees, except on the hinge side; on a crowded plate it
+  // stays short enough to leave room for the hook beside it
+  const ramp = Math.max(0, Math.min(3, o.armHeight - baseZ - 0.3, cap - Xo - (hk ? hk.extra : 0)));
   // local footprint of the frame and hinge (and dowel pads on a printed plate)
   const padOut = plate ? PAD_R : 0;
   const local = [Math.min(axisX - RK - 0.2, -Xo - padOut), Math.min(-Yo - Math.max(padOut, ramp), yH - Lh / 2), Xo + Math.max(padOut, ramp), Math.max(Yo + Math.max(padOut, ramp), yH + Lh / 2)];
@@ -144,14 +151,17 @@ export function lockLayout(o) {
     // the strap is as wide on the free side as on the hinge side, so the lock sits even on the switch
     local[2] = Math.max(local[2], Math.min(-local[0], cap));
   }
-  // the free side's outer edge, where a hook latch's nub goes
-  const edgeX = plate ? Xo + ramp : local[2];
+  // the hook latch's nub goes on the ramp's foot, and its finger hangs into a pocket in the strap there
+  const edgeX = Xo + ramp;
   // latch: a snap hook at the tab, or two line-up pegs on the frame's top at the free end that fit holes under the arm
-  const nd = Math.max(0, bandH / 2 - 2.2);
   /** @type {any} */
   let latch = null;
-  if (o.latchStyle === 'pegs') latch = { kind: 'pegs', bx: Xo - o.wall / 2, ys: nd > 1.2 ? [yH - nd, yH + nd] : [yH] };
-  else if (hk) latch = { ...hk, edgeX, fx: edgeX + hk.nubP + 0.15 };
+  if (o.latchStyle === 'slim' && o.latch > 0) {
+    // two posts stand beside the arm's tip, each a springy finger with slots cut down beside it, and the arm's tip has a
+    // small peg on each side that snaps into a dip in its post
+    const g = Math.min(o.latch, 0.35);
+    latch = { kind: 'slim', g, bx: Xo - o.wall / 2, pl: 4, pt: 1.2, gap: 0.15, pr: 0.8, zp: o.armHeight + o.armT / 2 };
+  } else if (hk) latch = { ...hk, edgeX, fx: edgeX + hk.nubP + 0.15 };
   const hook = latch?.kind === 'hook' ? latch : null;
   const xEnd = Math.max(Xo + o.reach, hook ? hook.fx + hook.ft + 1.5 : 0);
   const fp = rotBox(local, turn);
@@ -216,7 +226,7 @@ export function buildLock(wasm, o, labels) {
       frameParts.push(k.cylY(axisX, zc, y0, y1, RK));
     }
     if (L.plate) for (const [px, py] of [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]]) frameParts.push(k.cyl(px, py, 0, Math.min(PAD_H, o.armHeight - 0.6), PAD_R));
-    const pegs = L.latch?.kind === 'pegs' ? L.latch : null;
+    const slim = L.latch?.kind === 'slim' ? L.latch : null;
     const lt = L.latch?.kind === 'hook' ? L.latch : null;
     if (lt) {
       // the hook's nub: flat underneath (the hook catches it), sloped on top (the hook slides over it), standing out
@@ -224,17 +234,35 @@ export function buildLock(wasm, o, labels) {
       const x0 = lt.edgeX - 0.4, x1 = lt.edgeX + lt.nubP;
       frameParts.push(prismY([[x0, lt.zNb], [x1, lt.zNb], [x1, lt.zNb + 0.6], [x0, lt.zNb + 1.0 + lt.nubP]], yH - lt.fw / 2, yH + lt.fw / 2));
     }
-    if (pegs) for (const ny of pegs.ys) {
-      // a short round peg with a tapered top, to guide the arm into place
-      frameParts.push(k.cyl(pegs.bx, ny, o.armHeight - 0.01, 0.81, 0.8));
-      frameParts.push(k.cyl(pegs.bx, ny, o.armHeight + 0.8, 0.4, 0.8, 0.5));
+    if (slim) for (const sy of [-1, 1]) {
+      const yf = sy > 0 ? band[1] + slim.gap : band[0] - slim.gap; // the post's face toward the arm
+      const y0 = sy > 0 ? yf : yf - slim.pt, y1 = sy > 0 ? yf + slim.pt : yf;
+      frameParts.push(k.box([slim.bx - slim.pl / 2, y0, z0], [slim.bx + slim.pl / 2, y1, L.armTop - 0.3]));
     }
     let frame = k.union(frameParts);
     const cuts = [
       k.box([-L.lw / 2, -L.lh / 2, -1], [L.lw / 2, L.lh / 2, o.armHeight + 5]),
-      k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinBase / 2, 1),
     ];
+    if (o.hingePin === 'printed') {
+      // a hole in each frame knuckle's inner face for the arm's pin, and a slot down from the top that the pin snaps
+      // down once; the slot also roofs the hole, so it prints without support
+      for (const s2 of [-1, 1]) {
+        const yi = yH + s2 * (ak + GAP_END); // the knuckle's inner face
+        const ya = yi - s2 * 0.01, yb = yi + s2 * (PIN_L + 0.3);
+        cuts.push(k.cylY(axisX, zc, Math.min(ya, yb), Math.max(ya, yb), PIN_R + 0.12));
+        cuts.push(k.box([axisX - SLOT_W / 2, Math.min(ya, yb), zc], [axisX + SLOT_W / 2, Math.max(ya, yb), zc + RK + 1]));
+      }
+    } else cuts.push(k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinBase / 2, 1));
     if (L.plate) for (const [px, py] of [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]]) cuts.push(k.cyl(px, py, -1, DOWEL_DEPTH + 1, o.pinBase / 2));
+    if (slim) for (const sy of [-1, 1]) {
+      const yf = sy > 0 ? band[1] + slim.gap : band[0] - slim.gap;
+      const yo = yf + sy * slim.pt; // the post's outer face
+      const zs = z0 + 0.8; // slots go down to here, so the post can bend
+      // a slot on each side of the post, so it stands free and springs outward as the peg passes
+      for (const [a, b] of [[yf - sy * 0.6, yf], [yo, yo + sy * 0.6]]) cuts.push(k.box([slim.bx - slim.pl / 2 - 0.01, Math.min(a, b), zs], [slim.bx + slim.pl / 2 + 0.01, Math.max(a, b), L.armTop + 1]));
+      // the dip the arm's peg snaps into
+      cuts.push(k.sphere(slim.bx, yf + sy * (slim.g + 0.15 - 1.0), slim.zp, 1.0));
+    }
     frame = k.cut(frame, cuts);
     frame = k.keep(frame.rotate([0, 0, turn]));
 
@@ -242,7 +270,12 @@ export function buildLock(wasm, o, labels) {
     let base = frame;
     if (!L.plate) {
       const S = L.strap;
-      const strap = k.rboxTop(S[0], S[1], S[2], S[3], 0, o.strapT, 3, 0.6);
+      let strap = k.rboxTop(S[0], S[1], S[2], S[3], 0, o.strapT, 3, 0.6);
+      if (lt) {
+        // a pocket through the strap beside the ramp, so the hook's finger can hang down long enough to bend
+        const P = rotBox([lt.edgeX - 0.01, yH - lt.fw / 2 - 0.5, lt.fx + lt.ft + 0.5, yH + lt.fw / 2 + 0.5], turn);
+        strap = k.cut(strap, [k.box([P[0], P[1], -1], [P[2], P[3], o.strapT + 1])]);
+      }
       const win = rotBox([-L.lw / 2, -L.lh / 2, L.lw / 2, L.lh / 2], turn);
       const screwCuts = [k.box([win[0], win[1], -1], [win[2], win[3], o.strapT + 1])];
       for (const sy of [-L.screwY, L.screwY]) {
@@ -274,15 +307,34 @@ export function buildLock(wasm, o, labels) {
       armParts.push(prismY([[lt.fx + 0.01, lt.hookTop], [lt.fx - lt.hookP, lt.hookTop], [lt.fx - lt.hookP, lt.hookTop - 0.5], [lt.fx + 0.01, lt.hookTop - 0.5 - lt.hookP]], yH - lt.fw / 2, yH + lt.fw / 2));
     }
     let arm = k.union(armParts);
-    // the holes the frame's pegs fit into
-    if (pegs) arm = k.cut(arm, pegs.ys.map((ny) => k.cyl(pegs.bx, ny, o.armHeight - 1, 1 + 1.5, 1.05)));
+    // the slim snap's pegs, one on each side of the arm's tip
+    if (slim) {
+      const pegs = [-1, 1].map((sy) => {
+        const ye = sy > 0 ? band[1] : band[0];
+        const sph = k.sphere(slim.bx, ye - sy * (slim.pr - slim.g), slim.zp, slim.pr);
+        const half = sy > 0 ? k.box([slim.bx - 2, ye - 0.01, slim.zp - 2], [slim.bx + 2, ye + 2, slim.zp + 2]) : k.box([slim.bx - 2, ye - 2, slim.zp - 2], [slim.bx + 2, ye + 0.01, slim.zp + 2]);
+        return k.keep(sph.intersect(half));
+      });
+      arm = k.union([arm, ...pegs]);
+    }
     const notch = [];
     for (const s of [-1, 1]) {
       const y0 = s > 0 ? yH + ak : yH - (Lh / 2 + GAP_END + 0.2), y1 = s > 0 ? yH + Lh / 2 + GAP_END + 0.2 : yH - ak;
       notch.push(k.box([axisX - RK - 2, y0, o.armHeight - 5], [-Xo + 1.2, y1, L.armTop + 1]));
     }
-    notch.push(k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinArm / 2, -1));
+    if (o.hingePin !== 'printed') notch.push(k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinArm / 2, -1));
     arm = k.cut(arm, notch);
+    if (o.hingePin === 'printed') {
+      // a short pin on each end of the arm's knuckle, with a tapered tip to start it down the slot
+      const pins = [];
+      for (const s2 of [-1, 1]) {
+        const y0 = yH + s2 * ak, y1 = yH + s2 * (ak + GAP_END + PIN_L - 0.4), y2 = yH + s2 * (ak + GAP_END + PIN_L);
+        pins.push(k.cylY(axisX, zc, Math.min(y0, y1) - 0.01, Math.max(y0, y1) + 0.01, PIN_R));
+        const tip = k.keep(wasm.Manifold.cylinder(0.4, s2 > 0 ? PIN_R : 0.6, s2 > 0 ? 0.6 : PIN_R, 24).rotate([-90, 0, 0]).translate([axisX, Math.min(y1, y2), zc]));
+        pins.push(tip);
+      }
+      arm = k.union([arm, ...pins]);
+    }
     arm = k.keep(arm.rotate([0, 0, turn]));
 
     // ---------- labels
@@ -342,7 +394,7 @@ export function buildLock(wasm, o, labels) {
   }
 }
 
-/** Filament pin length for the hinge, mm. @param {LockOptions} o */
+/** Filament pin length for the hinge, mm (with printed pins there is none). @param {LockOptions} o */
 export function pinLength(o) {
   return Math.round(lockLayout(o).Lh);
 }
