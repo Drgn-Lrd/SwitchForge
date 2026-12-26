@@ -15,8 +15,9 @@ import { buildTags, TAG_DEFAULTS } from './tags.js';
  * @property {string[]} portTexts a label for each keystone port
  * @property {'joined'|'separate'|'none'} tags keystone on the plate you have: tags above and below the ports
  * @property {'ring'|'screw'} tagHold tags ring the screw heads (stuck on) or the screws go through them
- * @property {string} tagTop label on the top tag
- * @property {string} tagBottom label on the bottom tag
+ * @property {'beside'|'aboveBelow'} portLabelStyle keystone on a printed plate: a label beside each port, or one above and one below the ports
+ * @property {string} tagTop label on the top tag, or above the ports on a printed plate
+ * @property {string} tagBottom label on the bottom tag, or below the ports on a printed plate
  * @property {'right'|'left'} portSide where a single column's port labels go
  * @property {boolean} lock
  * @property {'left'|'right'} hinge
@@ -39,7 +40,7 @@ export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} 
   return {
     kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'left', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
     plateText: '', labelOn: 'lock', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
-    tags: 'joined', tagHold: 'ring', tagTop: 'Internet {house-wifi}', tagBottom: '',
+    tags: 'joined', tagHold: 'ring', tagTop: 'Internet {house-wifi}', tagBottom: '', portLabelStyle: 'beside',
   };
 }
 
@@ -53,6 +54,7 @@ export function upgradeGang(g) {
   if (out.labelOn !== 'plate') out.labelOn = 'lock';
   if (!['joined', 'separate', 'none'].includes(out.tags)) out.tags = 'joined';
   if (out.tagHold !== 'screw') out.tagHold = 'ring';
+  if (out.portLabelStyle !== 'aboveBelow') out.portLabelStyle = 'beside';
   while (out.portTexts.length < 6) out.portTexts.push('');
   return out;
 }
@@ -201,10 +203,13 @@ export function buildAll(wasm, s, cache = new Map()) {
   let stockPlate = null;
   const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit };
   if (s.printPlate) {
-    const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '') : g.plateText);
-    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, plateText(g)), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: s.pinBase, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [] }));
+    const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '')
+      : g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? '' : g.plateText);
+    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(s, plateText(g)), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: s.pinBase, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(s, t)) : [],
+      aboveBelow: g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? [labelSpec(s, g.tagTop), labelSpec(s, g.tagBottom)] : undefined }));
     gangs.forEach((g, i) => {
-      if (!g.label?.text.trim()) return;
+      const used = g.label?.text.trim() || g.aboveBelow?.some((a) => a?.text.trim());
+      if (!used) return;
       const b = gangLabelBox(g, xs[i], n, plateOpts);
       if (b) room.push(b[3] - b[1]);
     });

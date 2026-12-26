@@ -190,6 +190,12 @@ function renderGangs() {
         card.append(p);
       } else {
         card.append(selectField('Ports', [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']], String(g.ports), (v) => { g.ports = Number(v); }));
+        card.append(selectField('Labels', [['beside', 'Beside each port'], ['aboveBelow', 'One above the ports, one below']], g.portLabelStyle, (v) => { g.portLabelStyle = /** @type {any} */ (v); }));
+      }
+      if (S.printPlate && g.portLabelStyle === 'aboveBelow') {
+        card.append(textField('Label above the ports', g.tagTop, (v) => { g.tagTop = v; }, 'In: Router', LABEL_PICKS));
+        card.append(textField('Label below the ports', g.tagBottom, (v) => { g.tagBottom = v; }, 'Out: Office'));
+      } else if (S.printPlate) {
         if (g.ports <= 3) card.append(selectField('Port labels go', [['right', 'Right of the ports'], ['left', 'Left of the ports']], g.portSide, (v) => { g.portSide = /** @type {any} */ (v); }));
         for (let j = 0; j < g.ports; j++) {
           const where = g.ports > 3 ? ` (${j % 2 ? 'right' : 'left'} column)` : '';
@@ -233,7 +239,7 @@ function renderGangs() {
         }
       }
     }
-    if (S.printPlate && !(g.lock && (g.kind === 'toggle' || g.kind === 'decora'))) {
+    if (S.printPlate && !(g.lock && (g.kind === 'toggle' || g.kind === 'decora')) && !(g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow')) {
       card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : '', LABEL_PICKS));
       if (g.kind !== 'blank') card.append(selectField('Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']], g.platePos, (v) => { g.platePos = /** @type {any} */ (v); }));
     }

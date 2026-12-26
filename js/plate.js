@@ -27,6 +27,7 @@ export const PLATE_DEFAULTS = { size: 'standard', depth: 5.5, face: 2.6, skirt: 
  * @property {number} [ports] keystone ports: 1, 2, 3, 4 or 6
  * @property {(import('./lock.js').LabelSpec | null)[]} [portLabels] a label beside each keystone port
  * @property {'right'|'left'} [portSide] which side of a single column the port labels go
+ * @property {(import('./lock.js').LabelSpec | null)[]} [aboveBelow] keystone: a label above the ports and one below, in place of labels beside each port
  * @property {number[][]} [dowels] holes for a lock frame's filament dowels, in plate coordinates
  * @property {number} [dowelD] dowel hole diameter, mm
  * @property {import('./lock.js').LabelSpec | null} label
@@ -114,8 +115,9 @@ export function buildPlate(wasm, gangs, o) {
         for (const q of keystonePorts(g.ports ?? 1)) {
           const x = cx + q.x;
           cuts.push(k.box([x - jw / 2, q.y - jh / 2, -1], [x + jw / 2, q.y + jh / 2, D + 1]));
-          // thin the face around the opening so the jack's clips reach over it
-          if (o.face > o.jackPanel + 0.05) cuts.push(k.box([x - jw / 2 - 2, q.y - jh / 2 - 2, D - o.face - 1], [x + jw / 2 + 2, q.y + jh / 2 + 2, D - o.jackPanel]));
+          // thin the face around the opening so the jack's latch and hook reach over it; the jack hooks in at one
+          // end and swings in at the other, so leave more room above and below than at the sides
+          if (o.face > o.jackPanel + 0.05) cuts.push(k.box([x - jw / 2 - 1.5, q.y - jh / 2 - 4, -1], [x + jw / 2 + 1.5, q.y + jh / 2 + 4, D - o.jackPanel]));
         }
       }
       for (const [x, y] of g.dowels ?? []) cuts.push(k.cyl(x, y, D - 2, 3, (g.dowelD ?? 1.95) / 2));
@@ -180,6 +182,27 @@ export function buildPlate(wasm, gangs, o) {
         const shape = labelShape(spec.text, spec.style, { maxW: box[2] - box[0], maxH: Math.min(spec.maxH, box[3] - box[1]) * scale });
         if (!shape) return;
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
+        const solid = k.keep(labelSolid(wasm, shape, spec.style, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, spec.depth + 0.01));
+        const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
+        const inPlate = k.keep(placed.intersect(plate));
+        plate = k.keep(plate.subtract(placed));
+        if (spec.mode === 'inlay') labels.push(inPlate);
+      });
+    });
+    // keystone: a label above the ports and one below
+    gangs.forEach((g, i) => {
+      if (g.kind !== 'keystone' || !g.aboveBelow) return;
+      g.aboveBelow.forEach((spec, j) => {
+        if (!spec?.text.trim()) return;
+        const box = gangLabelBox({ ...g, labelPos: j === 0 ? 'above' : 'below' }, xs[i], n, o);
+        if (!box) {
+          notes.push(`Gang ${i + 1}: there's no room ${j === 0 ? 'above' : 'below'} the ports for a label on this plate.`);
+          return;
+        }
+        const shape = labelShape(spec.text, spec.style, { maxW: box[2] - box[0], maxH: Math.min(spec.maxH, box[3] - box[1]) });
+        if (!shape) return;
+        if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
+        if (shape.height < 3) notes.push(`Gang ${i + 1}: the label ${j === 0 ? 'above' : 'below'} the ports comes out under 3 mm tall; fewer words print sharper.`);
         const solid = k.keep(labelSolid(wasm, shape, spec.style, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, spec.depth + 0.01));
         const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
         const inPlate = k.keep(placed.intersect(plate));

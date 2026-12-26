@@ -370,11 +370,14 @@ for (const ports of [1, 2, 3, 4, 6]) {
         assert(i.volume() < 0.01, 'material in a keystone opening');
         i.delete(); hole.delete();
         // the plate is jackPanel thick right at the opening's edge
-        const probe = wasm.Manifold.cube([0.6, 0.6, 20]).translate([cx + q.x - 0.3, q.y + KEYSTONE.h / 2 + 0.3, -5]);
-        const j = m.intersect(probe);
-        const bb = j.boundingBox();
-        assert(Math.abs(bb.max[2] - bb.min[2] - o.jackPanel) < 0.05, `plate is ${(bb.max[2] - bb.min[2]).toFixed(2)} mm at the jack`);
-        j.delete(); probe.delete();
+        // and stays that thin far enough above and below for the latch and hook, and beside it for the jack's shoulders
+        for (const [dx, dy] of [[0, KEYSTONE.h / 2 + 0.3], [0, KEYSTONE.h / 2 + 3.5], [0, -KEYSTONE.h / 2 - 3.5], [KEYSTONE.w / 2 + 1.1, 0]]) {
+          const probe = wasm.Manifold.cube([0.6, 0.6, 20]).translate([cx + q.x + dx - 0.3, q.y + dy - 0.3, -5]);
+          const j = m.intersect(probe);
+          const bb = j.boundingBox();
+          assert(Math.abs(bb.max[2] - bb.min[2] - o.jackPanel) < 0.05, `plate is ${(bb.max[2] - bb.min[2]).toFixed(2)} mm at the jack (${dx}, ${dy})`);
+          j.delete(); probe.delete();
+        }
       }
       m.delete();
       if (NC && roomy) {
@@ -387,6 +390,19 @@ for (const ports of [1, 2, 3, 4, 6]) {
   }
 }
 
+await test('keystone plate with a label above the ports and one below', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.printPlate = true;
+  s.gangs = [Object.assign(newGang('keystone'), { ports: 1, portLabelStyle: 'aboveBelow', tagTop: 'In: Router', tagBottom: 'Out: Office' })];
+  const r = buildAll(wasm, s);
+  assert(!r.info.some((i) => i.kind === 'warn'), r.info.map((i) => i.text).join(' | '));
+  if (NC) {
+    const lab = /** @type {any} */ (r.parts[0]).pieces.find((/** @type {any} */ p) => p.filament === 2);
+    assert(lab, 'no labels');
+    const b = meshBounds(lab.wall);
+    assert(b.max[1] > KEYSTONE.h / 2 + 2 && b.min[1] < -KEYSTONE.h / 2 - 2, 'labels should sit above and below the port');
+  }
+});
 console.log('3MF');
 await test('saves and reads back with each label on filament 2', async () => {
   const s = structuredClone(DEFAULT_SETTINGS);

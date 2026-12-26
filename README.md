@@ -22,7 +22,8 @@ It runs entirely in your browser: nothing is uploaded.
 - **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora, keystone or blank, in standard, midway or
   jumbo size, with a label for each gang. It prints face down, so the labels are the first layers on the bed.
 - **Keystone gangs:** 1, 2 or 3 ports in a column, or 4 or 6 in two columns, for network, coax, HDMI or any other
-  keystone jack, with a label beside each port (like IN and OUT) and one for the whole gang. The openings are the
+  keystone jack, with a label beside each port (like IN and OUT) and one for the whole gang, or one label above the
+  ports and one below (like In: Router and Out: Office). The openings are the
   standard 14.9 × 19.2 mm keystone cutout, and the plate is thinned to 1.8 mm around each one so the jack's clips reach
   over it (both are sliders). Keystone and blank gangs use box-mount screws, 3-9/32 in (83.3 mm) apart.
 - **Keystone tags for the plate you have:** without printing a plate, a keystone gang can get a tag above the ports
