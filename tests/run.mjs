@@ -135,13 +135,14 @@ for (const kind of /** @type {('toggle'|'decora')[]} */ (['toggle', 'decora'])) 
         combos.push({ kind, hinge, cover, mount, panel });
         combos.push({ kind, hinge, cover, mount, panel: 'none', latchStyle: 'slim' }, { kind, hinge, cover, mount, panel: 'none', hingePin: 'printed' });
         if (kind === 'toggle' && cover === 'arm') combos.push({ kind, hinge, cover, mount, panel: 'none', armHeight: 3.5 }, { kind, hinge, cover, mount, panel: 'none', armHeight: 9 });
+        if (mount === 'cover') combos.push({ kind, hinge, cover, mount, panel: 'none', tabDir: hinge === 'left' ? 'up' : 'down' }, { kind, hinge, cover, mount, panel: 'none', latchStyle: 'slim', tabDir: hinge === 'left' ? 'down' : 'up' });
       }
     }
   }
 }
 for (const c of combos) {
-  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}${/** @type {any} */ (c).armHeight ? `, arm at ${/** @type {any} */ (c).armHeight} mm` : ''}${/** @type {any} */ (c).latchStyle ? ', slim snap' : ''}${/** @type {any} */ (c).hingePin ? ', printed hinge pins' : ''}`, () => {
-    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: /** @type {any} */ (c).armHeight ?? (c.kind === 'toggle' && c.cover === 'full' ? 10 : LOCK_DEFAULTS[c.kind].armHeight), latchStyle: /** @type {any} */ (c).latchStyle ?? 'hook', hingePin: /** @type {any} */ (c).hingePin ?? 'filament' };
+  await test(`${c.kind} lock, ${c.cover}, hinge ${c.hinge}, ${c.mount}${c.panel !== 'none' ? ', panels' : ''}${/** @type {any} */ (c).armHeight ? `, arm at ${/** @type {any} */ (c).armHeight} mm` : ''}${/** @type {any} */ (c).latchStyle ? ', slim snap' : ''}${/** @type {any} */ (c).hingePin ? ', printed hinge pins' : ''}${/** @type {any} */ (c).tabDir ? `, finger tab ${/** @type {any} */ (c).tabDir}` : ''}`, () => {
+    const o = { ...LOCK_DEFAULTS[c.kind], hinge: c.hinge, panel: c.panel, cover: c.cover, mount: c.mount, armHeight: /** @type {any} */ (c).armHeight ?? (c.kind === 'toggle' && c.cover === 'full' ? 10 : LOCK_DEFAULTS[c.kind].armHeight), latchStyle: /** @type {any} */ (c).latchStyle ?? 'hook', hingePin: /** @type {any} */ (c).hingePin ?? 'filament', tabDir: /** @type {any} */ (c).tabDir ?? 'side' };
     const L = lockLayout(o);
     const r = buildLock(wasm, o, { arm: spec(c.kind === 'decora' ? 'Hue {smart-bulb}' : 'Ring {cctv}'), panel: spec('Ring') });
     assert(!r.notes.filter((n) => !/hook's finger/.test(n)).length, r.notes.join(' '));
@@ -186,6 +187,17 @@ for (const c of combos) {
         assert(ib.volume() > 0.05, 'no snap post on the frame');
         for (const m of [SA, SB, ia, ib, probe, post]) m.delete();
       }
+    }
+    // a turned finger tab sticks out past the arm's edge, up or down the wall as asked
+    if (o.tabDir !== 'side') {
+      const ab = meshBounds(A), bandWorld = L.turn === 180 ? [-L.band[1], -L.band[0]] : L.band;
+      assert(L.tab, 'no finger tab');
+      if (o.tabDir === 'up') assert(ab.max[1] > bandWorld[1] + o.reach - 0.3, `tab doesn't reach up: ${ab.max[1].toFixed(1)}`);
+      else assert(ab.min[1] < bandWorld[0] - o.reach + 0.3, `tab doesn't reach down: ${ab.min[1].toFixed(1)}`);
+      // with the slim snap the side overhang shrinks to just past the posts; a snap hook still needs the arm to reach its nub
+      const sideEnd = lockLayout({ ...o, tabDir: 'side' }).xEnd;
+      if (L.latch.kind === 'slim') assert(L.xEnd < sideEnd - 3, `the side overhang should be short: ${L.xEnd.toFixed(1)} vs ${sideEnd.toFixed(1)}`);
+      else assert(L.xEnd <= sideEnd + 0.01, 'a turned tab made the arm longer');
     }
     // the strap is as wide on the free side as on the hinge side
     if (c.mount === 'cover') assert(Math.abs(L.strap[0] + L.strap[2]) < 0.01, `strap runs ${L.strap[0].toFixed(1)} to ${L.strap[2].toFixed(1)}`);
@@ -255,14 +267,20 @@ await test('cut-in labels leave a recess and no second part', () => {
   const r = buildLock(wasm, LOCK_DEFAULTS.toggle, { arm: { .../** @type {any} */ (spec('Ring')), mode: 'cut' }, panel: null });
   assert(r.parts[1].pieces.length === 1, 'a label part was made');
 });
-await test('two Decora locks fit side by side with the hinges facing out', () => {
+await test('two Decora locks fit side by side with the hinges facing out and the finger tabs turned', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('decora'), newGang('decora')];
   s.gangs.forEach((g) => { g.armText = ''; });
   s.gangs[0].hinge = 'left';
   s.gangs[1].hinge = 'right';
+  // the two finger tabs meet in the middle; turning them up or down clears them
+  const r1 = buildAll(wasm, s);
+  const w = r1.info.find((i) => /run into/.test(i.text));
+  assert(w?.fixes?.some((f) => f.set?.[0].key === 'tabDir'), 'no turned-tab fix offered');
+  s.gangs[0].lockSet.tabDir = 'down';
+  s.gangs[1].lockSet.tabDir = 'up';
   const r = buildAll(wasm, s);
-  assert(!r.info.some((i) => /run into/.test(i.text)), r.info.map((i) => i.text).join(' | '));
+  assert(!r.info.some((i) => i.kind === 'warn' || i.kind === 'caution'), r.info.filter((i) => i.kind !== 'ok').map((i) => i.text).join(' | '));
   s.gangs[0].hinge = 'right';
   s.gangs[1].hinge = 'left';
   const r2 = buildAll(wasm, s);
@@ -314,9 +332,14 @@ await test('locks that clash get a red warning with fixes, and can be marked as 
   const r = buildAll(wasm, s);
   const w = r.info.find((i) => /run into/.test(i.text));
   assert(w && w.kind === 'warn' && w.fixes?.some((f) => f.set?.[0].key === 'hinge') && w.fixes?.some((f) => f.ignore === '1-2'), JSON.stringify(w));
-  const fix = /** @type {any} */ (w).fixes.find((/** @type {any} */ f) => f.set);
-  for (const c of fix.set) /** @type {any} */ (s.gangs[c.gang])[c.key] = c.value;
-  assert(!buildAll(wasm, s).info.some((i) => i.kind === 'warn' || i.kind === 'caution'), 'still a warning after the fix');
+  // follow the offered fixes until nothing is in the way (a hinge, then a finger tab)
+  let left = /** @type {any} */ (w);
+  for (let k = 0; k < 3 && left; k++) {
+    const fix = left.fixes.find((/** @type {any} */ f) => f.set);
+    for (const c of fix.set) { const g = /** @type {any} */ (s.gangs[c.gang]); if (c.where === 'lock') g.lockSet[c.key] = c.value; else g[c.key] = c.value; }
+    left = buildAll(wasm, s).info.find((i) => i.kind === 'warn' || i.kind === 'caution');
+  }
+  assert(!left, `still a warning after the fixes: ${left?.text}`);
   s.gangs[0].hinge = 'right';
   s.ignoreClash = ['1-2'];
   const r3 = buildAll(wasm, s);

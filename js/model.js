@@ -58,6 +58,7 @@ export function defaultLabelSet() {
  * @property {number} coverFrac Decora: how much of the rocker a half lid covers
  * @property {number} reach finger tab past the frame, mm
  * @property {'hook'|'slim'} latchStyle
+ * @property {'side'|'up'|'down'} tabDir which way the finger tab sticks out
  * @property {number} latch latch grip, mm (0: none)
  * @property {'filament'|'printed'} hingePin
  * @property {number} pinBase filament pin hole in the frame's knuckles, mm
@@ -68,8 +69,8 @@ export function defaultLabelSet() {
 /** @param {string} kind @returns {LockSet} */
 export function defaultLockSet(kind) {
   return kind === 'decora'
-    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: 0.45, reach: 6, latchStyle: 'slim', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 }
-    : { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, coverFrac: 0.45, reach: 6, latchStyle: 'slim', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 };
+    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: 0.45, reach: 6, latchStyle: 'slim', tabDir: 'side', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 }
+    : { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, coverFrac: 0.45, reach: 6, latchStyle: 'slim', tabDir: 'side', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 };
 }
 
 export const BED = { x: 270, y: 270 }; // Snapmaker U1
@@ -159,6 +160,7 @@ export function lockOptions(s, g, inPlate = s.gangs.length) {
     windowH: kind === 'toggle' ? L.windowH : base.windowH,
     armW: kind === 'toggle' ? L.armW : base.armW,
     reach: L.reach,
+    tabDir: L.tabDir ?? 'side',
     armHeight: kind === 'toggle' && cover === 'full' ? L.fullHeight : L.armHeight,
     coverFrac: L.coverFrac,
     cover,
@@ -215,6 +217,7 @@ function clashCheck(wasm, a, b) {
     const aOpen = open(a, 90), bOpen = open(b, 90);
     const aBase = solid(a.base, a.x), bBase = solid(b.base, b.x), aArm = solid(a.arm, a.x), bArm = solid(b.arm, b.x);
     return {
+      closed: touches(aBase, bBase) || touches(aBase, bArm) || touches(aArm, bBase) || touches(aArm, bArm),
       aBlocked: touches(aOpen, bBase) || touches(aOpen, bArm),
       bBlocked: touches(bOpen, aBase) || touches(bOpen, aArm),
       bothOpen: touches(aOpen, bOpen),
@@ -243,7 +246,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   const out = [];
   /** @type {(number[] | null)[]} */
   const covered = [];
-  /** @type {{ i: number, plate: number, box: number[], reach: number[], hinge: string, reachMm: number, x: number, base: any, arm: any, axis: any }[]} */
+  /** @type {{ i: number, plate: number, box: number[], reach: number[], hinge: string, reachMm: number, tabDir: string, x: number, base: any, arm: any, axis: any }[]} */
   /** @type {number[][][]} */
   const dowels = s.gangs.map(() => []);
   const strapBoxes = [];
@@ -284,7 +287,7 @@ export function buildAll(wasm, s, cache = new Map()) {
     for (const p of L.panels) if ((g.panelText || g.armText).trim()) rooms[i].push(p.box[3] - p.box[1] - 2.5);
     const armPart = res.parts.find((q) => q.role === 'arm'), basePart = res.parts.find((q) => q.role === 'base');
     strapBoxes.push({ i, plate: lay.gangs[i].plate, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]],
-      hinge: o.hinge, reachMm: o.reach, x: xs[i], base: basePart?.pieces[0].wall, arm: armPart?.pieces[0].wall, axis: armPart?.hinge });
+      hinge: o.hinge, reachMm: o.reach, tabDir: o.tabDir ?? 'side', x: xs[i], base: basePart?.pieces[0].wall, arm: armPart?.pieces[0].wall, axis: armPart?.hinge });
     dowels[i] = L.dowels.map(([x, y]) => [xs[i] + x, y]);
     const label = n > 1 ? ` (gang ${i + 1})` : '';
     for (const p of res.parts) {
@@ -314,29 +317,25 @@ export function buildAll(wasm, s, cache = new Map()) {
       continue;
     }
     const lidOf = (/** @type {number} */ i) => (s.gangs[i].kind === 'decora' || s.gangs[i].cover === 'full' ? 'lid' : 'arm');
-    // a hinge that faces the neighbor can move to the far side; a finger tab that reaches it can be shorter
+    // a hinge that faces the neighbor can move to the far side
     /** @type {{ label: string, set?: { gang: number, key: string, where: 'gang'|'lock', value: any }[], ignore?: string, unignore?: string }[]} */
     const fixes = [];
     if (a.hinge === 'right') fixes.push({ label: `Hinge gang ${a.i + 1} on the left`, set: [{ gang: a.i, where: 'gang', key: 'hinge', value: 'left' }] });
     if (b.hinge === 'left') fixes.push({ label: `Hinge gang ${b.i + 1} on the right`, set: [{ gang: b.i, where: 'gang', key: 'hinge', value: 'right' }] });
     const ignoreFix = { label: 'They go on different faceplates: ignore', ignore: pair };
-    const overBox = a.box[2] - b.box[0];
-    const over = Math.max(a.reach[2] - b.box[0], a.box[2] - b.reach[0], overBox);
-    if (over > 0.01) {
-      // the finger tab is the trouble when the bases alone would fit
-      if (overBox <= 0.01) {
-        const aTab = a.reach[2] - b.box[0] > 0.01;
-        const tab = aTab ? a : b;
-        const cut = aTab ? a.reach[2] - b.box[0] : a.box[2] - b.reach[0];
-        const shorter = Math.max(0, Math.floor(tab.reachMm - cut - 0.5));
-        if (shorter < tab.reachMm) fixes.push({ label: `Finger tab on gang ${tab.i + 1}: ${shorter} mm`, set: [{ gang: tab.i, where: 'lock', key: 'reach', value: shorter }] });
-      }
-      info.push({ text: `The locks on ${names} run into each other by ${over.toFixed(1)} mm when closed.`, kind: 'warn', fixes: [...fixes, ignoreFix] });
-      continue;
-    }
     if (!a.arm || !b.arm || !a.axis || !b.axis) continue;
+    // a finger tab that sticks out toward the neighbor can turn up or down, or get shorter
+    const tabFixes = [];
+    for (const t of [a.hinge === 'left' ? a : null, b.hinge === 'right' ? b : null]) {
+      if (!t || t.tabDir !== 'side' || t.reachMm <= 0) continue;
+      for (const dir of ['up', 'down']) tabFixes.push({ label: `Turn gang ${t.i + 1}'s finger tab ${dir}`, set: [{ gang: t.i, where: 'lock', key: 'tabDir', value: dir }] });
+      const half = Math.floor(t.reachMm / 2);
+      tabFixes.push({ label: `Finger tab on gang ${t.i + 1}: ${half} mm`, set: [{ gang: t.i, where: 'lock', key: 'reach', value: half }] });
+    }
     const hit = clashCheck(wasm, a, b);
-    if (hit.aBlocked || hit.bBlocked) {
+    if (hit.closed) {
+      info.push({ text: `The locks on ${names} run into each other when closed.`, kind: 'warn', fixes: [...fixes, ...tabFixes, ignoreFix] });
+    } else if (hit.aBlocked || hit.bBlocked) {
       const who = hit.aBlocked ? a : b, other = hit.aBlocked ? b : a;
       info.push({ text: `Gang ${who.i + 1}'s ${lidOf(who.i)} hits gang ${other.i + 1}'s lock before it opens to 90 degrees.`, kind: 'warn', fixes: [...fixes, ignoreFix] });
     } else if (hit.bothOpen) {

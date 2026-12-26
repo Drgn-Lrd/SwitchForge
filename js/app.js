@@ -258,7 +258,7 @@ const FIELDS = {
   depth: F('label', 'depth', 'all'), iconWeight: F('label', 'iconWeight', 'all'), thicken: F('label', 'thicken', 'all'),
   hinge: F('gang', 'hinge', 'all', true), labelOn: F('gang', 'labelOn', 'all', true), platePos: F('gang', 'platePos', 'all'),
   cover: F('gang', 'cover', 'kind', true), panel: F('gang', 'panel', 'kind', true),
-  reach: F('lock', 'reach', 'all'), latchStyle: F('lock', 'latchStyle', 'all'), latch: F('lock', 'latch', 'all'),
+  reach: F('lock', 'reach', 'all'), tabDir: F('lock', 'tabDir', 'all'), latchStyle: F('lock', 'latchStyle', 'all'), latch: F('lock', 'latch', 'all'),
   hingePin: F('lock', 'hingePin', 'all'), pinBase: F('lock', 'pinBase', 'all'), pinArm: F('lock', 'pinArm', 'all'), strapT: F('lock', 'strapT', 'all'),
   armHeight: F('lock', 'armHeight', 'kind'), fullHeight: F('lock', 'fullHeight', 'kind'), armW: F('lock', 'armW', 'kind'),
   windowW: F('lock', 'windowW', 'kind'), windowH: F('lock', 'windowH', 'kind'), coverFrac: F('lock', 'coverFrac', 'kind'),
@@ -520,6 +520,8 @@ function labelStyleFields(d, bind) {
 /** Latch, hinge and strap, for any lock. @param {HTMLElement} d @param {(f: FieldSpec) => Binding} bind @param {any} L @param {boolean} lid */
 function latchFields(d, bind, L, lid) {
   d.append(bSlider(bind(FIELDS.reach), 'Finger tab', 0, 16, 1, mm));
+  d.append(bSelect(bind(FIELDS.tabDir), 'Finger tab points', [['side', 'Out past the latch'], ['up', 'Up, from the free end'], ['down', 'Down, from the free end']]));
+  if (L.tabDir && L.tabDir !== 'side') d.append(note('Turned up or down, the tab keeps the lock narrow beside its neighbor and still gives you something to grab.'));
   d.append(bSelect(bind(FIELDS.latchStyle), 'Latch', [['slim', 'Slim snap: pegs on the tab into posts'], ['hook', 'Snap hook on the tab']]));
   d.append(bSlider(bind(FIELDS.latch), 'Latch grip', 0, 0.9, 0.1, (v) => (v ? `${v.toFixed(1)} mm` : 'off')));
   d.append(note(L.latchStyle === 'slim'
