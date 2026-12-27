@@ -566,10 +566,11 @@ const PORTS = /** @type {[string, string][]} */ ([['1', '1'], ['2', '2'], ['3', 
 
 /** The gang whose card shows (-1: all of them). */
 let focusGang = 0;
-const KIND_NAMES = /** @type {Record<string, string>} */ ({ toggle: 'Toggle', decora: 'Decora', keystone: 'Keystone', blank: 'Blank' });
+const KIND_NAMES = /** @type {Record<string, string>} */ ({ toggle: 'Toggle', decora: 'Decora', keystone: 'Keystone', blank: 'Blank', duplex: 'Duplex outlet', single: 'Single outlet', combo: 'Switch and outlet' });
+const OUTLETS = ['duplex', 'single', 'combo'];
 /** One line about a gang for the menu. @param {Gang} g */
 function gangSummary(g) {
-  const text = (lockish(g) ? g.armText : g.kind === 'keystone' ? (S.printPlate ? g.portTexts.slice(0, g.ports).filter(Boolean).join(', ') || g.tagTop : g.tagTop) : g.plateText) || '';
+  const text = (lockish(g) ? g.armText : g.kind === 'keystone' ? (S.printPlate ? g.portTexts.slice(0, g.ports).filter(Boolean).join(', ') || g.tagTop : g.tagTop) : OUTLETS.includes(g.kind) && g.portLabelStyle === 'aboveBelow' ? [g.tagTop, g.tagBottom].filter(Boolean).join(', ') : g.plateText) || '';
   const words = text.replace(/\{[a-z0-9-]+\}/g, '').replace(/\s+/g, ' ').trim();
   return `${KIND_NAMES[g.kind]}${lockish(g) ? ' lock' : ''}${words ? ' · ' + words : ''}`;
 }
@@ -637,8 +638,8 @@ function renderGangs() {
     head.className = 'item-head';
     head.textContent = `Gang ${i + 1}`;
     card.append(head);
-    card.append(selectField('In this gang', [['toggle', 'Toggle switch'], ['decora', 'Decora rocker switch'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank']], g.kind, (v) => {
-      const kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ (v);
+    card.append(selectField('In this gang', [['toggle', 'Toggle switch'], ['decora', 'Decora rocker switch'], ['duplex', 'Duplex outlet'], ['single', 'Single outlet (one round receptacle)'], ['combo', 'Switch and outlet combo (duplex style)'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank']], g.kind, (v) => {
+      const kind = /** @type {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} */ (v);
       if (kind === g.kind) return;
       if (g.armText === newGang(g.kind).armText) g.armText = newGang(kind).armText;
       g.lockSet = defaultLockSet(kind);
@@ -672,6 +673,18 @@ function renderGangs() {
         }
       }
     }
+    if (OUTLETS.includes(g.kind)) {
+      if (!S.printPlate) card.append(note('Outlets have no lock cover. Their labels go on a printed plate: tick Print a new wall plate.'));
+      else {
+        card.append(bSelect(bind(FIELDS.portLabelStyle), 'Labels', [['beside', 'One label'], ['aboveBelow', 'One above, one below']]));
+        if (g.portLabelStyle === 'aboveBelow') {
+          const what = g.kind === 'single' ? 'outlet' : 'outlets';
+          card.append(textField(`Label above the ${what}`, g.tagTop, (v) => { g.tagTop = v; }, g.kind === 'combo' ? 'Disposal {zap}' : 'Top: Lamp {lamp-floor}', LABEL_PICKS));
+          card.append(textField(`Label below the ${what}`, g.tagBottom, (v) => { g.tagBottom = v; }, 'Bottom: Always on {plug}'));
+        }
+        if (g.kind === 'combo') card.append(note('A combo device (a switch and an outlet on one duplex-style device, like Leviton 5225) fits the same plate as a duplex outlet.'));
+      }
+    }
     if (LOCK_KINDS.includes(g.kind)) {
       const lock = document.createElement('label');
       lock.className = 'check';
@@ -700,9 +713,10 @@ function renderGangs() {
         }
       }
     }
-    if (S.printPlate && !lockish(g) && !(g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow')) {
-      card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : '', LABEL_PICKS));
-      if (g.kind !== 'blank') card.append(bSelect(bind(FIELDS.platePos), 'Plate label goes', [['below', 'Below the switch'], ['above', 'Above the switch']]));
+    if (S.printPlate && !lockish(g) && !((g.kind === 'keystone' || OUTLETS.includes(g.kind)) && g.portLabelStyle === 'aboveBelow')) {
+      card.append(textField(g.kind === 'keystone' ? 'Label for the whole gang' : 'Label on the printed plate', g.plateText, (v) => { g.plateText = v; }, g.kind === 'blank' ? 'Porch {lightbulb}' : g.kind === 'keystone' ? 'Office {network}' : OUTLETS.includes(g.kind) ? 'Counter {plug}' : '', LABEL_PICKS));
+      const thing = OUTLETS.includes(g.kind) ? (g.kind === 'duplex' ? 'outlets' : g.kind === 'single' ? 'outlet' : 'device') : 'switch';
+      if (g.kind !== 'blank') card.append(bSelect(bind(FIELDS.platePos), 'Plate label goes', [['below', `Below the ${thing}`], ['above', `Above the ${thing}`]]));
     }
     const style = fold(`${i}-style`, 'Label style');
     labelStyleFields(style, bind);

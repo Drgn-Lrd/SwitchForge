@@ -5,7 +5,7 @@
  * Wall coordinates: X right, Y up, Z out of the wall.
  */
 import * as THREE from '../../mesh-kit/v0.7.1/lib/three.js';
-import { SWITCHES, KEYSTONE, keystonePorts } from './dims.js';
+import { SWITCHES, KEYSTONE, keystonePorts, receptacleHoles } from './dims.js';
 
 /** @param {string} name @param {string} [fallback] */
 function cssColor(name, fallback = '#888888') {
@@ -35,7 +35,7 @@ function geometry(m) {
 /**
  * @typedef {object} ViewSwitch
  * @property {number} x gang center
- * @property {'toggle'|'decora'|'blank'|'keystone'} kind
+ * @property {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
  * @property {number} [ports]
  */
 
@@ -202,6 +202,42 @@ export class Viewer {
       // the rocker, its top half pressed in and its bottom half standing out
       const r = block(op.w - 0.8, op.h - 0.8, D - 0.6, D + 2.4, mat, sw.x, sw.y ?? 0);
       r.rotation.x = -0.035;
+    } else if (receptacleHoles(sw.kind)) {
+      const rh = /** @type {{ ys: number[], d: number, flats: number }} */ (receptacleHoles(sw.kind));
+      const y0 = sw.y ?? 0;
+      rh.ys.forEach((dy, j) => {
+        // the outlet's face: a round boss that stands a little out through the plate, cut flat top and bottom
+        const r = rh.d / 2 - 0.4;
+        const shape = new THREE.Shape();
+        if (rh.flats) {
+          const hf = rh.flats / 2 - 0.4, a = Math.asin(hf / r);
+          shape.absarc(0, 0, r, -a, a, false);
+          shape.absarc(0, 0, r, Math.PI - a, Math.PI + a, false);
+        } else shape.absarc(0, 0, r, 0, Math.PI * 2, false);
+        const face = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: D + 1.2, bevelEnabled: false }), mat);
+        face.position.set(sw.x, y0 + dy, 0);
+        g.add(face);
+        const top = D + 1.25;
+        if (sw.kind === 'combo' && j === 0) {
+          // the switch half of a combo device: a small toggle lever
+          const len = 9;
+          const lever = new THREE.Mesh(new THREE.BoxGeometry(5, 3.5, len), mat);
+          lever.position.z = len / 2;
+          const pivot = new THREE.Group();
+          pivot.position.set(sw.x, y0 + dy, top - 2);
+          pivot.rotation.x = -0.64;
+          pivot.add(lever);
+          g.add(pivot);
+          return;
+        }
+        // two slots and the round ground hole
+        block(2.2, 7.5, top - 0.1, top + 0.02, dark, sw.x - 6.3, y0 + dy + 3);
+        block(2.2, 6.4, top - 0.1, top + 0.02, dark, sw.x + 6.3, y0 + dy + 3);
+        const gnd = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.12, 20), dark);
+        gnd.rotation.x = Math.PI / 2;
+        gnd.position.set(sw.x, y0 + dy - 6.5, top - 0.04);
+        g.add(gnd);
+      });
     } else if (sw.kind === 'keystone') {
       for (const q of keystonePorts(sw.ports ?? 1)) {
         block(KEYSTONE.w, KEYSTONE.h, 0, D - 0.6, mat, sw.x + q.x, (sw.y ?? 0) + q.y);

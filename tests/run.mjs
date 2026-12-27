@@ -15,7 +15,7 @@ import { buildLock, lockLayout, LOCK_DEFAULTS } from '../js/lock.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox, portLabelBoxes } from '../js/plate.js';
 import { DEFAULT_SETTINGS, newGang, buildAll, BED, lockOptions } from '../js/model.js';
 import { layoutOnBed, write3mf, splitBeds } from '../js/export3mf.js';
-import { SWITCHES, SCREW, KEYSTONE, keystonePorts, gangCenters } from '../js/dims.js';
+import { SWITCHES, SCREW, KEYSTONE, keystonePorts, gangCenters, receptacleHoles, screwYs } from '../js/dims.js';
 import { meshBounds, rot2 } from '../js/geom.js';
 import { readFileSync } from 'node:fs';
 
@@ -591,6 +591,55 @@ await test('keystone plate with a label above the ports and one below', () => {
     const b = meshBounds(lab.wall);
     assert(b.max[1] > KEYSTONE.h / 2 + 2 && b.min[1] < -KEYSTONE.h / 2 - 2, 'labels should sit above and below the port');
   }
+});
+
+for (const kind of /** @type {const} */ (['duplex', 'single', 'combo'])) {
+  await test(`${kind} outlet plate: clear round openings, the right screws, labels above and below`, () => {
+    const s = structuredClone(DEFAULT_SETTINGS);
+    s.printPlate = true;
+    s.gangs = [Object.assign(newGang(kind), { portLabelStyle: 'aboveBelow', tagTop: 'Lamp', tagBottom: 'Always on' })];
+    assert(!s.gangs[0].lock, 'an outlet should have no lock');
+    const r = buildAll(wasm, s);
+    assert(!r.info.some((i) => i.kind === 'warn'), r.info.map((i) => i.text).join(' | '));
+    const plate = /** @type {any} */ (r.parts[0]);
+    const m = solid(plate.pieces[0].wall);
+    assert(m.status() === 'NoError', 'not a closed solid');
+    const rh = /** @type {any} */ (receptacleHoles(kind));
+    for (const y of rh.ys) {
+      // the middle of each outlet is clear, and so is the round part out to just inside its edge
+      const probe = wasm.Manifold.cylinder(20, rh.d / 2 - 0.3, rh.d / 2 - 0.3, 48).translate([0, y, -5]);
+      const flat = rh.flats ? wasm.Manifold.cube([rh.d, rh.flats - 0.6, 20]).translate([-rh.d / 2, y - rh.flats / 2 + 0.3, -5]) : null;
+      const clear = flat ? probe.intersect(flat) : probe;
+      assert(m.intersect(clear).volume() < 0.01, 'material in an outlet opening');
+      if (rh.flats) {
+        // past the flats the plate is solid
+        const past = wasm.Manifold.cube([4, 0.6, 20]).translate([-2, y + rh.flats / 2 + 0.4, -5]);
+        assert(m.intersect(past).volume() > 0.1, 'the flat above an outlet is missing');
+      }
+    }
+    // screw holes where the device's screws are
+    for (const y of screwYs(kind)) {
+      const p = wasm.Manifold.cylinder(20, 1, 1, 16).translate([0, y, -5]);
+      assert(m.intersect(p).volume() < 0.01, `no screw hole at y ${y.toFixed(1)}`);
+    }
+    m.delete();
+    if (NC) {
+      const lab = plate.pieces.find((/** @type {any} */ p) => p.filament === 2);
+      assert(lab, 'no labels');
+      const b = meshBounds(lab.wall);
+      const reach = Math.max(...rh.ys.map((y) => Math.abs(y))) + rh.d / 2;
+      assert(b.max[1] > reach - 3 && b.min[1] < -reach + 3, `labels should sit above and below the outlets (${b.min[1].toFixed(1)} to ${b.max[1].toFixed(1)})`);
+    }
+  });
+}
+
+await test('outlets without a printed plate get no lock and a note that labels need a printed plate', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle'), newGang('duplex')];
+  const r = buildAll(wasm, s);
+  assert(r.info.some((i) => /printed plate/.test(i.text) && /Duplex/.test(i.text)), 'no note');
+  assert(!r.parts.some((p) => /gang 2/i.test(p.name)), r.parts.map((p) => p.name).join(', '));
+  assert(r.stockPlates.length === 1, 'the stock plate should show');
 });
 console.log('3MF');
 await test('saves and reads back with each label on filament 2', async () => {

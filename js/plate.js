@@ -4,7 +4,7 @@
  * come out flat and sharp. Wall coordinates: z = 0 at the wall, the plate's face
  * at z = depth.
  */
-import { SWITCHES, SCREW, plateSize, gangCenters, GANG, KEYSTONE, keystonePorts } from './dims.js';
+import { receptacleHoles, screwYs, SWITCHES, SCREW, plateSize, gangCenters, GANG, KEYSTONE, keystonePorts } from './dims.js';
 import { makeKit, toMesh } from './geom.js';
 import { labelShape, labelSolid, labelCenter } from './label.js';
 
@@ -25,7 +25,7 @@ export const PLATE_DEFAULTS = { size: 'standard', depth: 5.5, face: 2.6, skirt: 
 
 /**
  * @typedef {object} PlateGang
- * @property {'toggle'|'decora'|'blank'|'keystone'} kind
+ * @property {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
  * @property {number} [ports] keystone ports: 1, 2, 3, 4 or 6
  * @property {(import('./lock.js').LabelSpec | null)[]} [portLabels] a label beside each keystone port
  * @property {'right'|'left'} [portSide] which side of a single column the port labels go
@@ -52,7 +52,15 @@ export function gangLabelBox(g, cx, n, o) {
     const r = sw.screwGap / 2 - SCREW.head / 2 - 2.5;
     return [x0, -r, x1, r];
   }
-  if (g.kind === 'keystone') {
+  const rh = receptacleHoles(g.kind);
+  if (rh && g.kind !== 'single') {
+    // duplex: between the lower outlet and the plate's edge (or the upper one and the top edge)
+    y1 = -(Math.max(...rh.ys) + rh.flats / 2 + 1.5);
+    y0 = -edge;
+  } else if (g.kind === 'single') {
+    y1 = -(sw.screwGap / 2 + SCREW.head / 2 + 2.5);
+    y0 = -edge;
+  } else if (g.kind === 'keystone') {
     const ports = keystonePorts(g.ports ?? 1);
     const top = Math.max(...ports.map((q) => Math.abs(q.y))) + KEYSTONE.h / 2 + 3;
     y1 = -top;
@@ -107,7 +115,13 @@ export function buildPlate(wasm, gangs, o) {
     gangs.forEach((g, i) => {
       const sw = SWITCHES[g.kind];
       const cx = xs[i];
-      if (sw.opening) {
+      const rh = receptacleHoles(g.kind);
+      if (rh) {
+        for (const y of rh.ys) {
+          const hole = k.cyl(cx, y, -1, D + 2, rh.d / 2);
+          cuts.push(rh.flats ? k.keep(hole.intersect(k.box([cx - rh.d, y - rh.flats / 2, -2], [cx + rh.d, y + rh.flats / 2, D + 3]))) : hole);
+        }
+      } else if (sw.opening) {
         const ow = sw.opening.w + 0.4, oh = sw.opening.h + 0.4;
         cuts.push(k.rbox(cx - ow / 2, -oh / 2, cx + ow / 2, oh / 2, -1, D + 1, g.kind === 'decora' ? 1.5 : 1));
       }
@@ -128,7 +142,7 @@ export function buildPlate(wasm, gangs, o) {
         cuts.push(k.keep(m.translate([0, 0, D - 0.6])));
         cs.delete(); m.delete();
       }
-      for (const sy of [-sw.screwGap / 2, sw.screwGap / 2]) {
+      for (const sy of screwYs(g.kind)) {
         bosses.push(k.cyl(cx, sy, 0.2, D - o.face - 0.1, 4.5));
         cuts.push(k.cyl(cx, sy, -1, D + 2, SCREW.hole / 2));
         const cs = (SCREW.head - SCREW.hole) / 2;
@@ -198,18 +212,18 @@ export function buildPlate(wasm, gangs, o) {
     });
     // keystone: a label above the ports and one below
     gangs.forEach((g, i) => {
-      if (g.kind !== 'keystone' || !g.aboveBelow) return;
+      if (!g.aboveBelow) return;
       g.aboveBelow.forEach((spec, j) => {
         if (!spec?.text.trim()) return;
         const box = gangLabelBox({ ...g, labelPos: j === 0 ? 'above' : 'below' }, xs[i], n, o);
         if (!box) {
-          notes.push(`Gang ${i + 1}: there's no room ${j === 0 ? 'above' : 'below'} the ports for a label on this plate.`);
+          notes.push(`Gang ${i + 1}: there's no room ${j === 0 ? 'above' : 'below'} the ${g.kind === 'keystone' ? 'ports' : 'outlets'} for a label on this plate.`);
           return;
         }
         const shape = labelShape(spec.text, spec.style, { maxW: box[2] - box[0], maxH: Math.min(spec.maxH, box[3] - box[1]) });
         if (!shape) return;
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
-        if (shape.height < 3) notes.push(`Gang ${i + 1}: the label ${j === 0 ? 'above' : 'below'} the ports comes out under 3 mm tall; fewer words print sharper.`);
+        if (shape.height < 3) notes.push(`Gang ${i + 1}: the label ${j === 0 ? 'above' : 'below'} the ${g.kind === 'keystone' ? 'ports' : 'outlets'} comes out under 3 mm tall; fewer words print sharper.`);
         const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
         const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
         const inPlate = k.keep(placed.intersect(plate));

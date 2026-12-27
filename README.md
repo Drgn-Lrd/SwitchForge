@@ -34,7 +34,7 @@ It runs entirely in your browser: nothing is uploaded.
   comes with fix buttons (move a hinge, turn a Decora finger tab up or down, shorten it) and a "they go on different faceplates" button that
   turns the check off for that pair.
 - **Settings for each gang:** each gang's card (Gang 1, Gang 2 and so on) holds everything that can differ between
-  gangs: what's in it (toggle, Decora, keystone or blank), its labels and their style (font, letter height, alignment,
+  gangs: what's in it (toggle, Decora, outlet, keystone or blank), its labels and their style (font, letter height, alignment,
   depth), and, folded away, its lock sizes, latch, hinge and strap.
 - **Shared settings:** with more than one gang, this folded section changes a setting on every gang at once. A gang
   with Same on all unticked for that setting keeps its own; tick it again and it takes the shared value back. Lock
@@ -48,13 +48,17 @@ It runs entirely in your browser: nothing is uploaded.
 - **Joined lock bases:** on the plate you have, the lock bases on each faceplate can be one piece, one strap on the
   plate's screws covering 2, 3 or 4 switches, with each arm or lid still its own print.
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.
-- **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora, keystone or blank, in standard, midway or
+- **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora, outlet, keystone or blank, in standard, midway or
   jumbo size, with a label for each gang. It prints face down, so the labels are the first layers on the bed.
 - **Keystone gangs:** 1, 2 or 3 ports in a column, or 4 or 6 in two columns, for network, coax, HDMI or any other
   keystone jack, with a label beside each port (like IN and OUT) and one for the whole gang, or one label above the
   ports and one below (like In: Router and Out: Office). The openings are the
   standard 14.9 × 19.2 mm keystone cutout, and the plate is thinned to 1.8 mm around each one so the jack's clips reach
   over it (both are sliders). Keystone and blank gangs use box-mount screws, 3-9/32 in (83.3 mm) apart.
+- **Outlet gangs:** a duplex outlet, a single outlet (one round receptacle, 1.406 in) or a switch and outlet combo
+  (a duplex-style device like Leviton 5225, which fits a duplex plate). Outlets get no lock cover. On a printed plate
+  each gets one label, above or below, or a label above and one below (like Lamp and Always on). Duplex and combo
+  plates use the one middle screw; a single outlet's screws are 2-3/8 in apart, like a toggle's.
 - **Keystone tags for the plate you have:** without printing a plate, a keystone gang can get a tag above the ports
   and a tag below them, as one piece joined by bars that run beside the ports (that keeps both centered) or as two
   separate tags. Each tag reaches out to the plate's screw and either rings the screw head (stick it on with tape or
@@ -124,7 +128,7 @@ Tests run in Node: `node tests/run.mjs`. Label tests need `@napi-rs/canvas` (ins
 ## Plan
 
 1. Toggle and Decora lock covers, labels with text, emoji and icons, printed plates, two-color 3MF (done)
-2. Keystone gangs with a label for each port (done)
+2. Keystone gangs with a label for each port, and outlet gangs (done)
 3. A hinge and snap fit test print, and printed fits tuned from it
 4. More switch styles (paddle and smart-switch remotes), and share links for a setup
 

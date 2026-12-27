@@ -37,7 +37,43 @@ export const SWITCHES = {
     screwGap: 3.28125 * IN, // box mount, like data and phone plates
     opening: null,
   },
+  duplex: {
+    name: 'Duplex outlet',
+    screwGap: 0, // one screw, in the middle between the two outlets
+    opening: { w: 34, h: 67.5 },
+  },
+  single: {
+    name: 'Single outlet',
+    screwGap: 2.375 * IN, // like a toggle: screws above and below
+    opening: { w: 35.7, h: 35.7 },
+  },
+  combo: {
+    name: 'Switch and outlet combo',
+    screwGap: 0, // a duplex-style device: fits a duplex plate, with one screw in the middle
+    opening: { w: 34, h: 67.5 },
+  },
 };
+
+/** Kinds that are outlets (no lock cover); combo is a switch and an outlet on one duplex-style device. */
+export const OUTLET_KINDS = ['duplex', 'single', 'combo'];
+
+/**
+ * Receptacle openings for a gang, as round holes with flats: centers in Y, diameter, and the distance between the
+ * flats (or 0 for none). Duplex (and duplex-style combo devices): two 34 mm holes with flats 28.6 mm apart, 38.9 mm
+ * between centers (1.531 in). Single receptacle: one 1.406 in (35.7 mm) round hole.
+ * @param {string} kind @returns {{ ys: number[], d: number, flats: number } | null}
+ */
+export function receptacleHoles(kind) {
+  if (kind === 'duplex' || kind === 'combo') return { ys: [19.45, -19.45], d: 34, flats: 28.6 };
+  if (kind === 'single') return { ys: [0], d: 35.7, flats: 0 };
+  return null;
+}
+
+/** The plate screws' Y positions for a gang. @param {string} kind */
+export function screwYs(kind) {
+  const g = /** @type {any} */ (SWITCHES)[kind].screwGap;
+  return g ? [-g / 2, g / 2] : [0];
+}
 
 /** Keystone jack cutout, the same for every keystone module and mount (14.9 x 19.2 mm). */
 export const KEYSTONE = { w: 14.9, h: 19.2, pitchX: 19.2, pitchY: 24 };

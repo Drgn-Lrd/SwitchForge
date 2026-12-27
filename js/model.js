@@ -3,7 +3,7 @@
  * printed plate, the preview scene and the parts for the 3MF. No page code here,
  * so the tests and the test-print maker use it too.
  */
-import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE, GANG } from './dims.js';
+import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE, GANG, OUTLET_KINDS } from './dims.js';
 import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from './plate.js';
 import { buildTags, TAG_DEFAULTS } from './tags.js';
@@ -11,7 +11,7 @@ import { toMesh } from './geom.js';
 
 /**
  * @typedef {object} GangChoice
- * @property {'toggle'|'decora'|'blank'|'keystone'} kind
+ * @property {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
  * @property {number} ports keystone ports: 1, 2, 3, 4 or 6
  * @property {string[]} portTexts a label for each keystone port
  * @property {'joined'|'separate'|'none'} tags keystone on the plate you have: tags above and below the ports
@@ -81,7 +81,7 @@ export const BED = { x: 270, y: 270 }; // Snapmaker U1
 export const LABEL_PICKS = ['Ring {cctv}', 'Hue {smart-bulb}', 'Internet {house-wifi}'];
 
 /** @returns {GangChoice} */
-export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'} */ ('toggle')) {
+export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} */ ('toggle')) {
   return {
     kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'right', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
     plateText: '', labelOn: 'lock', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
@@ -286,7 +286,11 @@ export function buildAll(wasm, s, cache = new Map()) {
         : `The plate’s screws go through ${g.tags === 'separate' && res.parts.length > 1 ? 'the tags' : 'it'}, so use screws about 1/16 in (2 mm) longer if yours are short.`}`, kind: 'ok' });
       return;
     }
-    if (g.kind === 'blank' || g.kind === 'keystone' || !g.lock) return;
+    if (OUTLET_KINDS.includes(g.kind) && !s.printPlate) {
+      info.push({ text: `${tag(i)}${SWITCHES[g.kind].name}: labels for outlets go on a printed plate; tick Print a new wall plate.`, kind: 'wip' });
+      return;
+    }
+    if (g.kind === 'blank' || g.kind === 'keystone' || OUTLET_KINDS.includes(g.kind) || !g.lock) return;
     const o = lockOptions(s, g, lay.gangs[i].inPlate);
     const onLock = !(s.printPlate && g.labelOn === 'plate');
     const res = buildLock(wasm, o, { arm: labelSpec(g, onLock ? g.armText : ''), panel: labelSpec(g, g.panelText) });
@@ -422,9 +426,9 @@ export function buildAll(wasm, s, cache = new Map()) {
   const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit, faceUp: builtOn.length > 0, frames: builtOn };
   if (s.printPlate) {
     const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '')
-      : g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? '' : g.plateText);
+      : (g.kind === 'keystone' || OUTLET_KINDS.includes(g.kind)) && g.portLabelStyle === 'aboveBelow' ? '' : g.plateText);
     const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(g, plateText(g)), labelPos: g.platePos, covered: covered[i], pocket: pockets[i], ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(g, t)) : [],
-      aboveBelow: g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? [labelSpec(g, g.tagTop), labelSpec(g, g.tagBottom)] : undefined }));
+      aboveBelow: (g.kind === 'keystone' || OUTLET_KINDS.includes(g.kind)) && g.portLabelStyle === 'aboveBelow' ? [labelSpec(g, g.tagTop), labelSpec(g, g.tagBottom)] : undefined }));
     gangs.forEach((g, i) => {
       const used = g.label?.text.trim() || g.aboveBelow?.some((a) => a?.text.trim());
       if (!used) return;
