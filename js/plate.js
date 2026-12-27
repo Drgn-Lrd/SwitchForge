@@ -6,7 +6,7 @@
  */
 import { receptacleHoles, screwYs, SWITCHES, SCREW, plateSize, gangCenters, GANG, KEYSTONE, keystonePorts } from './dims.js';
 import { makeKit, toMesh } from './geom.js';
-import { labelShape, labelSolid, labelCenter } from './label.js';
+import { labelShape, labelSolid, labelCenter, placeLabel } from './label.js';
 
 /**
  * @typedef {object} PlateOptions
@@ -108,6 +108,7 @@ export function buildPlate(wasm, gangs, o) {
   const notes = [];
   try {
     let plate = k.rboxTop(-P.w / 2, -P.h / 2, P.w / 2, P.h / 2, 0, D, 2.5, o.chamfer);
+    let raised = false;
     const hollow = k.rbox(-P.w / 2 + o.skirt, -P.h / 2 + o.skirt, P.w / 2 - o.skirt, P.h / 2 - o.skirt, -1, D - o.face, 1.5);
     plate = k.cut(plate, [hollow]);
     const bosses = [];
@@ -174,10 +175,10 @@ export function buildPlate(wasm, gangs, o) {
       if (!shape) return;
       if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
       const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
-      const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
-      const inPlate = k.keep(placed.intersect(plate));
-      plate = k.keep(plate.subtract(placed));
-      if (spec.mode === 'inlay') labels.push(inPlate);
+      const r = placeLabel(k, plate, solid, D, spec);
+      plate = r.body;
+      if (r.label) labels.push(r.label);
+      if (spec.mode === 'raised') raised = true;
     });
     gangs.forEach((g, i) => {
       if (g.kind !== 'keystone' || !g.portLabels) return;
@@ -204,10 +205,10 @@ export function buildPlate(wasm, gangs, o) {
         if (!shape) return;
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
         const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
-        const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
-        const inPlate = k.keep(placed.intersect(plate));
-        plate = k.keep(plate.subtract(placed));
-        if (spec.mode === 'inlay') labels.push(inPlate);
+        const r = placeLabel(k, plate, solid, D, spec);
+        plate = r.body;
+        if (r.label) labels.push(r.label);
+        if (spec.mode === 'raised') raised = true;
       });
     });
     // keystone: a label above the ports and one below
@@ -225,10 +226,10 @@ export function buildPlate(wasm, gangs, o) {
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
         if (shape.height < 3) notes.push(`Gang ${i + 1}: the label ${j === 0 ? 'above' : 'below'} the ${g.kind === 'keystone' ? 'ports' : 'outlets'} comes out under 3 mm tall; fewer words print sharper.`);
         const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
-        const placed = k.keep(solid.translate([0, 0, D - spec.depth]));
-        const inPlate = k.keep(placed.intersect(plate));
-        plate = k.keep(plate.subtract(placed));
-        if (spec.mode === 'inlay') labels.push(inPlate);
+        const r = placeLabel(k, plate, solid, D, spec);
+        plate = r.body;
+        if (r.label) labels.push(r.label);
+        if (spec.mode === 'raised') raised = true;
       });
     });
     // lock frames built onto the face make one piece, which then prints face up
@@ -236,13 +237,15 @@ export function buildPlate(wasm, gangs, o) {
       const fs = o.frames.map((f) => k.keep(new wasm.Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(f.positions), triVerts: new Uint32Array(f.indices) }))));
       plate = k.union([plate, ...fs]);
     }
-    const flip = (/** @type {any} */ m) => (o.faceUp ? m : k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, D])));
+    // raised labels stand on the face, so the plate prints face up with them on top
+    const up = o.faceUp || raised;
+    const flip = (/** @type {any} */ m) => (up ? m : k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, D])));
     const pieces = [{ name: 'Wall plate', wall: toMesh(plate), print: toMesh(flip(plate)), filament: 1 }];
     if (labels.length) {
       const lb = k.union(labels);
       pieces.push({ name: 'Plate labels', wall: toMesh(lb), print: toMesh(flip(lb)), filament: 2 });
     }
-    return { part: { name: `${n}-gang wall plate`, role: 'plate', pieces, hinge: null }, notes };
+    return { part: { name: `${n}-gang wall plate`, role: 'plate', pieces, hinge: null, ...(raised ? { pauseZ: D, below: !!o.frames?.length, faceUp: true } : {}) }, notes, faceUp: up };
   } finally {
     k.free();
   }

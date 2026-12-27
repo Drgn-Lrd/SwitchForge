@@ -8,7 +8,12 @@ import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
 import { buildSwivel, SWIVEL_DEFAULTS } from './swivel.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from './plate.js';
 import { buildTags, TAG_DEFAULTS } from './tags.js';
-import { toMesh } from './geom.js';
+import { toMesh, makeKit } from './geom.js';
+
+/** A part as it goes into the 3MF, in its print pose, with where its raised text starts if it has any. @param {any} p @param {string} name */
+function outPart(p, name) {
+  return { name, pauseZ: p.pauseZ, pieces: p.pieces.map((/** @type {any} */ q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) };
+}
 
 /**
  * @typedef {object} GangChoice
@@ -39,7 +44,7 @@ import { toMesh } from './geom.js';
 /**
  * @typedef {object} LabelSet
  * @property {string} font id from FONTS
- * @property {'inlay'|'cut'} labelMode
+ * @property {'inlay'|'cut'|'raised'} labelMode
  * @property {number} letter letter height, mm
  * @property {boolean} letterMax as tall as each label's space allows
  * @property {'left'|'center'|'right'} alignH
@@ -284,7 +289,7 @@ export function buildAll(wasm, s, cache = new Map()) {
       const label = n > 1 ? ` (gang ${i + 1})` : '';
       for (const p of res.parts) {
         parts.push({ ...p, offset: [xs[i], ys[i], depth] });
-        out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
+        out.push(outPart(p, p.name + label));
       }
       if (!res.parts.length) info.push({ text: `${tag(i)}Type a label for the top or bottom tag to make one.`, kind: 'wip' });
       else info.push({ text: `${tag(i)}${g.tags === 'separate' ? (res.parts.length > 1 ? 'Top and bottom tags' : res.parts[0].name) : 'One keystone tag, top and bottom joined by bars beside the ports'}, ${TAG_DEFAULTS.thick} mm thick, for the plate you have. ${g.tagHold === 'ring'
@@ -304,7 +309,7 @@ export function buildAll(wasm, s, cache = new Map()) {
       const label = n > 1 ? ` (gang ${i + 1})` : '';
       for (const p of res.parts) {
         parts.push({ ...p, offset: [xs[i], ys[i], depth] });
-        out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
+        out.push(outPart(p, p.name + label));
       }
       const screw = so.kind === 'combo' ? 'the middle screw, under the switch' : so.holds === 'down' ? 'the top screw' : 'the bottom screw';
       info.push({ text: `${tag(i)}Turn lock: it goes on ${screw}, which goes through it, so use a screw about 1/8 in (3 mm) longer. Tighten the screw until the lock turns stiffly. Turned in, it keeps the switch ${so.holds === 'down' ? 'off (down)' : 'on (up)'}; turn it aside either way to flip the switch. Turned aside, it reaches ${L.swing.toFixed(0)} mm from the screw.`, kind: 'ok' });
@@ -340,7 +345,7 @@ export function buildAll(wasm, s, cache = new Map()) {
       }
       if (p.role === 'base' && !s.printPlate) bases[i] = { strap: L.strap, keepOut: res.keepOut, strapT: o.strapT, part: parts.length, out: out.length };
       parts.push({ ...p, offset: [xs[i], ys[i], depth] });
-      out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
+      out.push(outPart(p, p.name + label));
     }
     pins++;
     const lid = o.kind === 'decora' || o.cover === 'full' ? 'a lid' : 'an arm';
@@ -367,6 +372,7 @@ export function buildAll(wasm, s, cache = new Map()) {
       const made = [];
       const keep = (/** @type {any} */ m) => { made.push(m); return m; };
       const M = (/** @type {any} */ mesh, /** @type {number} */ x) => keep(keep(new wasm.Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(mesh.positions), triVerts: new Uint32Array(mesh.indices) }))).translate([x, 0, 0]));
+      const kit = makeKit(wasm);
       try {
         const bodies = [], labels = [];
         for (let i = start; i <= end; i++) {
@@ -375,11 +381,13 @@ export function buildAll(wasm, s, cache = new Map()) {
           for (const q of parts[b.part].pieces.slice(1)) labels.push(M(q.wall, xs[i]));
           drop.add(b.part);
           if (i < end) {
-            // fill the gap between this strap and the next, clear of a hook's pocket or a knuckle's channel
+            // fill the gap between this strap and the next with the same edge profile as the straps (their top edges
+            // are chamfered), running into each strap past its rounded corners, clear of a hook's pocket or a
+            // knuckle's channel
             const c = /** @type {any} */ (bases[i + 1]);
-            const x0 = xs[i] + b.strap[2] - 2.5, x1 = xs[i + 1] + c.strap[0] + 2.5;
+            const x0 = xs[i] + b.strap[2] - 3.5, x1 = xs[i + 1] + c.strap[0] + 3.5;
             const y0 = Math.max(b.strap[1], c.strap[1]), y1 = Math.min(b.strap[3], c.strap[3]);
-            let fill = keep(wasm.Manifold.cube([x1 - x0, y1 - y0, Math.min(b.strapT, c.strapT)]).translate([x0, y0, 0]));
+            let fill = kit.rboxTop(x0, y0, x1, y1, 0, Math.min(b.strapT, c.strapT), 0.3, 0.6);
             for (const [j, q] of /** @type {[number, any][]} */ ([[i, b], [i + 1, c]])) for (const ko of q.keepOut) {
               const cut = keep(wasm.Manifold.cube([ko[2] - ko[0], ko[3] - ko[1], 10]).translate([xs[j] + ko[0], ko[1], ko[4]]));
               fill = keep(fill.subtract(cut));
@@ -393,10 +401,14 @@ export function buildAll(wasm, s, cache = new Map()) {
         const pieces = [{ name: 'Lock bases', wall: toMesh(body), print: toMesh(body), filament: 1 }];
         if (labels.length) { const lb = keep(wasm.Manifold.union(labels)); pieces.push({ name: 'Panel label', wall: toMesh(lb), print: toMesh(lb), filament: 2 }); }
         parts.push({ name: `Lock bases, ${label}`, role: 'base', pieces, hinge: null, offset: [0, ys[start], depth] });
-        out.push({ name: `Lock bases (${label})`, pieces: pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
-        info.push({ text: `The lock bases on ${label} are one piece, on the plate's screws. Each ${s.gangs[start].kind === 'toggle' && s.gangs[start].cover !== 'full' ? 'arm' : 'lid'} still prints on its own.`, kind: 'ok' });
+        const raisedPanel = [...Array(end - start + 1).keys()].some((d) => parts[/** @type {any} */ (bases[start + d]).part].pauseZ);
+        const joined = { name: `Lock bases, ${label}`, pieces, ...(raisedPanel ? { pauseZ: parts[/** @type {any} */ (bases[start]).part].pauseZ, below: true } : {}) };
+        Object.assign(parts[parts.length - 1], joined.pauseZ ? { pauseZ: joined.pauseZ, below: true } : {});
+        out.push(outPart(joined, `Lock bases (${label})`));
+        info.push({ text: `The lock bases on ${label} are one piece, on the plate's screws. ${(() => { const k = new Set(s.gangs.slice(start, end + 1).map((g) => (g.kind === 'toggle' && g.cover !== 'full' ? 'arm' : 'lid'))); return k.size > 1 ? 'Each arm and lid' : k.has('arm') ? 'Each arm' : 'Each lid'; })()} still prints on its own.`, kind: 'ok' });
       } finally {
         for (const m of made) { try { m.delete(); } catch { /* gone */ } }
+        kit.free();
       }
     }
     if (drop.size) {
@@ -464,8 +476,8 @@ export function buildAll(wasm, s, cache = new Map()) {
     const res = buildPlate(wasm, gangs, plateOpts);
     for (const note of res.notes) info.push({ text: note, kind: 'warn' });
     parts.push({ ...res.part, offset: [0, 0, 0] });
-    out.push({ name: res.part.name, pieces: res.part.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
-    info.push({ text: `Wall plate: ${n}-gang ${s.plateSize}, ${P.w.toFixed(1)} × ${P.h.toFixed(1)} mm, for the usual plate screws. ${builtOn.length ? 'With the lock frames built on, it prints face up, so the face spans the hollow back: turn on supports in your slicer, under the face only.' : 'It prints face down.'}`, kind: 'ok' });
+    out.push(outPart(res.part, res.part.name));
+    info.push({ text: `Wall plate: ${n}-gang ${s.plateSize}, ${P.w.toFixed(1)} × ${P.h.toFixed(1)} mm, for the usual plate screws. ${builtOn.length ? 'With the lock frames built on, it prints face up, so the face spans the hollow back: turn on supports in your slicer, under the face only.' : res.faceUp ? 'With raised labels it prints face up, so the face spans the hollow back: turn on supports in your slicer, under the face only.' : 'It prints face down.'}`, kind: 'ok' });
     if (s.gangs.some((g) => g.kind === 'keystone')) info.push({ text: `Keystone openings are ${(KEYSTONE.w + s.plate.jackFit).toFixed(1)} × ${(KEYSTONE.h + s.plate.jackFit).toFixed(1)} mm, the size keystone jacks are made for, and the plate is ${s.plate.jackPanel.toFixed(1)} mm thick around them for the jack's clips. Keystone and blank gangs use box-mount screws, 3-9/32 in (83.3 mm) apart.`, kind: 'ok' });
   } else {
     const keys = new Set();
@@ -486,6 +498,23 @@ export function buildAll(wasm, s, cache = new Map()) {
   if (latchKinds.has('slim')) info.push({ text: 'Slim snap: small pegs on both sides of the tab snap into dips in two springy posts on the frame. Lift the tab to open.', kind: 'ok' });
   if (pins && !s.printPlate) {
     info.push({ text: 'Screws: the plate’s two #6-32 screws go through the lock too, so use screws about 1/8 in (3 mm) longer than the plate’s own. 1/2 in usually works.', kind: 'ok' });
+  }
+  // raised labels: one filament, swapped at a pause where the text starts; each pause height gets its own file
+  const raisedOut = out.filter((p) => p.pauseZ);
+  if (raisedOut.length) {
+    /** @type {Map<string, string[]>} */
+    const byZ = new Map();
+    for (const p of raisedOut) {
+      const z = /** @type {number} */ (p.pauseZ).toFixed(2);
+      if (!byZ.has(z)) byZ.set(z, []);
+      /** @type {string[]} */ (byZ.get(z)).push(p.name);
+    }
+    const lines = [...byZ].map(([z, names]) => `${names.join(', ')}: pause at ${Number(z).toFixed(2)} mm`);
+    info.push({ text: `Raised labels: print in one filament and add a pause (filament change) in your slicer at the layer where the text starts. ${lines.join('; ')}. Use the first layer at or above that height.`, kind: 'ok' });
+    const files = byZ.size + (out.length > raisedOut.length ? 1 : 0);
+    if (files > 1) info.push({ text: `Print parts with the same pause height together. Save 3MF saves ${files} files: one for each pause height${out.length > raisedOut.length ? ', and one for the parts with no raised text' : ''}, so each print needs only one pause.`, kind: 'caution' });
+    if (parts.some((p) => p.pauseZ && p.below)) info.push({ text: 'Raised labels on the lock’s strap or a printed plate with frames built on sit lower than the frame, so the frame above the pause prints in the label’s filament too. Inlaid or cut labels avoid that.', kind: 'caution' });
+    if (parts.some((p) => p.pauseZ && p.role === 'arm' && p.faceUp)) info.push({ text: 'Arms and lids with raised labels print face up, so the hinge knuckle hangs below them: turn on supports in your slicer under the arm or lid.', kind: 'ok' });
   }
   const anyLabel = out.some((p) => p.pieces.some((q) => q.filament === 2));
   if (anyLabel) info.push({ text: 'Each label is its own part named Label, set to filament 2. If your slicer doesn’t pick that up, set the Label part’s filament by hand.', kind: 'ok' });

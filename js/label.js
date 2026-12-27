@@ -434,3 +434,18 @@ export function labelSolid(wasm, shape, style, cx, cy, depth, turn = 0) {
   m.delete();
   return out;
 }
+
+/**
+ * Put a label solid (from labelSolid, depth + 0.01 tall) on a body's face at faceZ, the way its mode asks:
+ * inlay: cut into the face and handed back as its own piece, flush, for a second color; cut: cut into the face;
+ * raised: standing on the face, part of the body, for one filament swapped at a pause where the text starts.
+ * @param {{ keep: (m: any) => any }} k @param {any} body @param {any} solid @param {number} faceZ
+ * @param {{ mode: 'inlay'|'cut'|'raised', depth: number }} spec
+ * @returns {{ body: any, label: any }}
+ */
+export function placeLabel(k, body, solid, faceZ, spec) {
+  if (spec.mode === 'raised') return { body: k.keep(body.add(k.keep(solid.translate([0, 0, faceZ - 0.01])))), label: null };
+  const placed = k.keep(solid.translate([0, 0, faceZ - spec.depth]));
+  const label = spec.mode === 'inlay' ? k.keep(placed.intersect(body)) : null;
+  return { body: k.keep(body.subtract(placed)), label };
+}

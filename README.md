@@ -26,6 +26,10 @@ It runs entirely in your browser: nothing is uploaded.
   more than one gang, the ☰ menu (and the ‹ › buttons) shows one gang's card at a time and centers the preview on it,
   or All gangs shows every card. When the parts don't fit one bed, Save 3MF saves a file for each bed, with each
   gang's pieces kept together.
+- **Label styles:** inlaid in a second color (flush), cut in (one color), or raised for a one-color printer: the text
+  stands on the face, the part prints with that face up, and the Result list gives the height to add a pause and
+  swap filament. Save 3MF saves one file for each pause height (and one for parts with no raised text), so each print
+  needs only one pause.
 - **Print only view:** the Print only button hides the wall, the plate you have and the switches, so the preview shows
   just the parts you print, where they go.
 - **Finger tab:** a toggle lock's sticks out past the latch. A Decora lid's points up from a top-half lid and down
@@ -54,6 +58,8 @@ It runs entirely in your browser: nothing is uploaded.
   flip down), with the latch at the other end.
 - **Decora switch and outlet combo:** a Decora-size device with a small rocker on top and an outlet under it; its lid
   covers the rocker and leaves the outlet open.
+- **Ramped frame:** the raised frame slopes down to the strap on all four sides, and the hinge's knuckles slope into
+  that ramp. Each arm or lid opens until it meets the ramp on the hinge side (about 170 to 180 degrees).
 - **Joined lock bases:** on the plate you have, the lock bases on each faceplate can be one piece, one strap on the
   plate's screws covering 2, 3 or 4 switches, with each arm or lid still its own print.
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.

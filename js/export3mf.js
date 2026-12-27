@@ -17,6 +17,7 @@ import { zipSync, strToU8 } from '../../mesh-kit/v0.7.1/lib/fflate.js';
  * @typedef {object} OutPart
  * @property {string} name
  * @property {OutPiece[]} pieces
+ * @property {number} [pauseZ] raised text starts this high: pause there to swap filament
  */
 
 /** @param {number} v */
@@ -187,4 +188,22 @@ export function splitBeds(parts, bed) {
   }
   if (cur.length) beds.push(cur);
   return beds.map((b) => layoutOnBed(b, bed).parts);
+}
+
+/**
+ * Parts for raised labels go in groups by where their text starts, so each print needs one pause, and the parts with
+ * no raised text in a group of their own. Each group is then split into beds.
+ * @param {OutPart[]} parts @param {{ bedX: number, bedY: number }} bed
+ * @returns {{ pauseZ: number | null, beds: OutPart[][] }[]}
+ */
+export function splitPrints(parts, bed) {
+  /** @type {Map<string, OutPart[]>} */
+  const groups = new Map();
+  for (const p of parts) {
+    const key = p.pauseZ ? p.pauseZ.toFixed(2) : '';
+    if (!groups.has(key)) groups.set(key, []);
+    /** @type {OutPart[]} */ (groups.get(key)).push(p);
+  }
+  return [...groups].sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : Number(a) - Number(b)))
+    .map(([key, list]) => ({ pauseZ: key ? Number(key) : null, beds: splitBeds(list, bed) }));
 }

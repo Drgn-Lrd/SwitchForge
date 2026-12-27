@@ -7,7 +7,7 @@
  */
 import { SWITCHES, SCREW } from './dims.js';
 import { makeKit, toMesh } from './geom.js';
-import { labelShape, labelSolid, labelCenter } from './label.js';
+import { labelShape, labelSolid, labelCenter, placeLabel } from './label.js';
 
 /**
  * @typedef {object} SwivelOptions
@@ -89,17 +89,16 @@ export function buildSwivel(wasm, o, label) {
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
         if (shape.height < 3) notes.push('The turn lock’s label is under 3 mm tall; fewer words will print sharper.');
         const solid = k.keep(labelSolid(wasm, shape, label.style, ...labelCenter(A, shape, label.align), label.depth + 0.01));
-        const placed = k.keep(solid.translate([0, 0, o.blockH - label.depth]));
-        const inBody = k.keep(placed.intersect(body));
-        body = k.keep(body.subtract(placed));
-        if (label.mode === 'inlay') lab = inBody;
+        const r = placeLabel(k, body, solid, o.blockH, label);
+        body = r.body;
+        lab = r.label;
       }
     }
     const name = o.kind === 'combo' ? 'Combo turn lock' : 'Toggle turn lock';
     const pieces = [{ name: 'Turn lock', wall: toMesh(body), print: toMesh(body), filament: 1 }];
     if (lab) pieces.push({ name: 'Label', wall: toMesh(lab), print: toMesh(lab), filament: 2 });
     /** @type {import('./lock.js').Part[]} */
-    const parts = [{ name, role: 'arm', pieces, hinge: { point: [0, L.screwY, 0], dir: [0, 0, 1], angleMax: 90 } }];
+    const parts = [{ name, role: 'arm', pieces, hinge: { point: [0, L.screwY, 0], dir: [0, 0, 1], angleMax: 90 }, ...(label?.mode === 'raised' && label.text.trim() ? { pauseZ: o.blockH } : {}) }];
     return { parts, notes, layout: L };
   } finally {
     k.free();

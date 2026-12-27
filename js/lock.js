@@ -13,7 +13,7 @@
  */
 import { SWITCHES, SCREW } from './dims.js';
 import { makeKit, toMesh, rot2, rotBox } from './geom.js';
-import { labelShape, labelSolid, labelCenter } from './label.js';
+import { labelShape, labelSolid, labelCenter, placeLabel } from './label.js';
 
 /**
  * @typedef {object} LockOptions
@@ -74,7 +74,8 @@ const SLOT_W = 1.7; // the slot it snaps down, a little narrower than the pin
  * @property {string} text
  * @property {import('./label.js').LabelStyle} style
  * @property {number} depth mm
- * @property {'inlay'|'cut'} mode inlay: a separate part in a second color, flush; cut: cut into the face, one color
+ * @property {'inlay'|'cut'|'raised'} mode inlay: a separate part in a second color, flush; cut: cut into the face, one color;
+ *   raised: standing on the face, one filament swapped at a pause where the text starts (the part prints face up)
  * @property {number} maxH tallest the label may be, mm
  * @property {import('./label.js').LabelAlign} [align] where it sits in its space
  */
@@ -92,6 +93,9 @@ const SLOT_W = 1.7; // the slot it snaps down, a little narrower than the pin
  * @property {'base'|'arm'|'plate'} role
  * @property {PartPiece[]} pieces
  * @property {{ point: number[], dir: number[], angleMax: number } | null} hinge for the preview: arm turns about this
+ * @property {number} [pauseZ] raised text starts this high in the print pose: pause there to swap filament
+ * @property {boolean} [below] the raised text is lower than other parts of this piece, which take the swapped color too
+ * @property {boolean} [faceUp] an arm or lid printing face up for its raised text: it needs supports under it
  */
 
 /**
@@ -148,12 +152,12 @@ export function lockLayout(o) {
     hk = { kind: 'hook', g, shallow: g < o.latch - 0.01, nubP, zNb, ft, fw: Math.min(bandH - 2, 14), hookTop, hookP, hookBot, Lf, extra: nubP + 0.15 + ft };
   }
   const cap = vertical ? Infinity : o.maxHalf ?? Infinity; // farthest the strap's free edge may go (across the gang)
-  // the raised frame ramps up from the strap (or plate) at 45 degrees, except on the hinge side; on a crowded plate it
-  // stays short enough to leave room for the hook beside it
+  // the raised frame ramps up from the strap (or plate) at 45 degrees on every side, the hinge's included; on a crowded
+  // plate it stays short enough to leave room for the hook beside it
   const ramp = Math.max(0, Math.min(3, o.armHeight - baseZ - 0.3, cap - Xo - (hk ? hk.extra : 0)));
   // local footprint of the frame and hinge
   const padOut = 0;
-  const local = [Math.min(axisX - RK - 0.2, -Xo - padOut), Math.min(-Yo - Math.max(padOut, ramp), yH - Lh / 2), Xo + Math.max(padOut, ramp), Math.max(Yo + Math.max(padOut, ramp), yH + Lh / 2)];
+  const local = [Math.min(axisX - RK - 0.2, -Xo - Math.max(padOut, ramp)), Math.min(-Yo - Math.max(padOut, ramp), yH - Lh / 2), Xo + Math.max(padOut, ramp), Math.max(Yo + Math.max(padOut, ramp), yH + Lh / 2)];
   if (!plate) {
     // the strap is as wide on the free side as on the hinge side, so the lock sits even on the switch
     local[2] = Math.max(local[2], Math.min(-local[0], cap));
@@ -239,16 +243,20 @@ export function buildLock(wasm, o, labels) {
     const z0 = L.plate ? 0 : baseZ - 0.05;
     const rp = L.ramp;
     const frameBody = rp > 0.2
-      ? k.keep(wasm.Manifold.hull([k.rbox(-Xo, -Yo - rp, Xo + rp, Yo + rp, z0, z0 + 0.01, 2 + rp), k.rboxTop(-Xo, -Yo, Xo, Yo, o.armHeight - 0.6, o.armHeight, 2, 0.4)]))
+      ? k.keep(wasm.Manifold.hull([k.rbox(-Xo - rp, -Yo - rp, Xo + rp, Yo + rp, z0, z0 + 0.01, 2 + rp), k.rboxTop(-Xo, -Yo, Xo, Yo, o.armHeight - 0.6, o.armHeight, 2, 0.4)]))
       : k.rboxTop(-Xo, -Yo, Xo, Yo, z0, o.armHeight, 2, 0.6);
-    // the frame's wall on the hinge side stays low, under the arm's knuckle and clear of the arm as it swings over
-    const hingeCut = k.box([-Xo - 1, -Yo - rp - 1, zc - SWEEP - GAP_K], [axisX + SWEEP + GAP_K, Yo + rp + 1, o.armHeight + 1]);
-    const frameParts = [k.keep(frameBody.subtract(hingeCut))];
+    const frameParts = [frameBody];
+    // the frame's knuckles grow out of the ramp: each one's outer side slopes down to the ramp's foot, so the hinge is
+    // part of the frame's profile rather than a block standing on it
     for (const s of [-1, 1]) {
       const y0 = s > 0 ? yH + ak + GAP_END : yH - Lh / 2, y1 = s > 0 ? yH + Lh / 2 : yH - ak - GAP_END;
-      frameParts.push(k.box([axisX - RK, y0, z0], [-Xo + 0.8, y1, zc]));
-      frameParts.push(k.box([axisX - RK, y0, zc - 0.01], [axisX, y1, zc + RK])); // flat on top, like the arm
-      frameParts.push(k.cylY(axisX, zc, y0, y1, RK));
+      const footX = Math.min(-Xo - rp, axisX - RK - 0.6);
+      frameParts.push(k.keep(wasm.Manifold.hull([
+        k.box([footX, y0, z0], [-Xo + 0.8, y1, z0 + 0.01]),
+        k.box([axisX - 0.01, y0, z0], [-Xo + 0.8, y1, zc]),
+        k.box([axisX - RK * 0.7, y0, zc - 0.01], [axisX, y1, zc + RK]), // flat on top, like the arm
+        k.cylY(axisX, zc, y0, y1, RK),
+      ])));
     }
     const slim = L.latch?.kind === 'slim' ? L.latch : null;
     const lt = L.latch?.kind === 'hook' ? L.latch : null;
@@ -379,6 +387,7 @@ export function buildLock(wasm, o, labels) {
     // ---------- labels
     /** @type {any} */
     let armLabel = null;
+    let raisedArm = false, raisedPanel = false;
     /** @type {any[]} */
     const panelLabels = [];
     if (labels.arm?.text.trim()) {
@@ -388,10 +397,10 @@ export function buildLock(wasm, o, labels) {
       if (shape) {
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
         const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(A, shape, spec.align), spec.depth + 0.01));
-        const placed = k.keep(solid.translate([0, 0, L.armTop - spec.depth]));
-        const inArm = k.keep(placed.intersect(arm));
-        arm = k.keep(arm.subtract(placed));
-        if (spec.mode === 'inlay') armLabel = inArm;
+        const r = placeLabel(k, arm, solid, L.armTop, spec);
+        arm = r.body;
+        armLabel = r.label;
+        raisedArm = spec.mode === 'raised';
         if (shape.height < 3) notes.push(`The ${o.kind === 'decora' || o.cover === 'full' ? 'lid' : 'arm'} label is under 3 mm tall; fewer words will print sharper.`);
       }
     }
@@ -404,14 +413,28 @@ export function buildLock(wasm, o, labels) {
       const shape = labelShape(spec.text, spec.style, { maxW: inner[2] - inner[0], maxH: Math.min(spec.maxH, inner[3] - inner[1]) });
       if (!shape) continue;
       const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(inner, shape, spec.align), spec.depth + 0.01));
-      const placed = k.keep(solid.translate([0, 0, o.strapT - spec.depth]));
-      const inBase = k.keep(placed.intersect(base));
-      base = k.keep(base.subtract(placed));
-      if (spec.mode === 'inlay') panelLabels.push(inBase);
+      const r = placeLabel(k, base, solid, o.strapT, spec);
+      base = r.body;
+      if (r.label) panelLabels.push(r.label);
+      if (spec.mode === 'raised') raisedPanel = true;
     }
 
-    // ---------- print poses: base flat on the bed as it is; arm face down
-    const flip = (/** @type {any} */ m) => k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, L.armTop]));
+    // ---------- how far it opens: the arm turns until it meets the frame's ramp on the hinge side (180 if never)
+    let angleMax = 180;
+    {
+      const [hx, hy] = rot2(axisX, 0, turn);
+      const at = (/** @type {number} */ deg) => k.keep(k.keep(k.keep(k.keep(k.keep(arm.translate([-hx, -hy, -zc])).rotate([0, 0, -turn])).rotate([0, -deg, 0])).rotate([0, 0, turn])).translate([hx, hy, zc]));
+      const hits = (/** @type {number} */ deg) => k.keep(at(deg).intersect(base)).volume() > 0.05;
+      if (hits(180)) {
+        let lo = 90, hi = 180; // lo opens clear, hi hits
+        while (hi - lo > 2) { const mid = (lo + hi) / 2; if (hits(mid)) hi = mid; else lo = mid; }
+        angleMax = Math.floor(lo);
+      }
+    }
+
+    // ---------- print poses: base flat on the bed as it is; arm face down, or face up with raised text on top
+    const armLow = arm.boundingBox().min[2];
+    const flip = (/** @type {any} */ m) => (raisedArm ? k.keep(m.translate([0, 0, -armLow])) : k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, L.armTop])));
     const lidName = o.kind === 'decora' || o.cover === 'full' ? 'Lid' : 'Arm';
     const sw = o.kind === 'decora' ? 'Decora' : 'Toggle';
     /** @type {Part[]} */
@@ -421,12 +444,12 @@ export function buildLock(wasm, o, labels) {
       const pl = k.union(panelLabels);
       basePieces.push({ name: 'Panel label', wall: toMesh(pl), print: toMesh(pl), filament: 2 });
     }
-    parts.push({ name: `${sw} lock ${L.plate ? 'frame' : 'base'}`, role: 'base', pieces: basePieces, hinge: null });
+    parts.push({ name: `${sw} lock ${L.plate ? 'frame' : 'base'}`, role: 'base', pieces: basePieces, hinge: null, ...(raisedPanel ? { pauseZ: o.strapT + (L.plate && o.key !== false ? KEY : 0), below: true } : {}) });
     const armPieces = [{ name: lidName, wall: toMesh(arm), print: toMesh(flip(arm)), filament: 1 }];
     if (armLabel) armPieces.push({ name: 'Label', wall: toMesh(armLabel), print: toMesh(flip(armLabel)), filament: 2 });
     const [px, py] = rot2(axisX, 0, turn);
     const [dx, dy] = rot2(0, -1, turn); // turning about local -Y lifts the free end out from the wall
-    parts.push({ name: `${sw} lock ${lidName.toLowerCase()}`, role: 'arm', pieces: armPieces, hinge: { point: [px, py, zc], dir: [dx, dy, 0], angleMax: 180 } });
+    parts.push({ name: `${sw} lock ${lidName.toLowerCase()}`, role: 'arm', pieces: armPieces, hinge: { point: [px, py, zc], dir: [dx, dy, 0], angleMax }, ...(raisedArm ? { pauseZ: L.armTop - armLow, faceUp: true } : {}) });
     return { parts, notes, layout: L, pocket, keepOut };
   } finally {
     k.free();

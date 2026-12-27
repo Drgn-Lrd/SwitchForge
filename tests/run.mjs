@@ -14,8 +14,9 @@ import { loadAllIcons, searchIcons, getIcon } from '../js/icons.js';
 import { buildLock, lockLayout, LOCK_DEFAULTS } from '../js/lock.js';
 import { buildSwivel, SWIVEL_DEFAULTS } from '../js/swivel.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox, portLabelBoxes } from '../js/plate.js';
-import { DEFAULT_SETTINGS, newGang, buildAll, BED, lockOptions } from '../js/model.js';
-import { layoutOnBed, write3mf, splitBeds } from '../js/export3mf.js';
+import { DEFAULT_SETTINGS, newGang, buildAll, BED, lockOptions, defaultLabelSet } from '../js/model.js';
+const defaultLabelSetDepth = defaultLabelSet().depth;
+import { layoutOnBed, write3mf, splitBeds, splitPrints } from '../js/export3mf.js';
 import { SWITCHES, SCREW, KEYSTONE, keystonePorts, gangCenters, receptacleHoles, screwYs } from '../js/dims.js';
 import { meshBounds, rot2 } from '../js/geom.js';
 import { readFileSync } from 'node:fs';
@@ -162,7 +163,9 @@ for (const c of combos) {
     // the arm clears the base shut and fully open
     assert(overlap(A, B) < 0.05, `arm hits the base when shut: ${overlap(A, B).toFixed(2)} mm3`);
     const h = /** @type {any} */ (arm.hinge);
-    for (const deg of [45, 90, 135, 180]) {
+    // it opens well past 90 degrees, until it meets the frame's ramp on the hinge side
+    assert(h.angleMax >= 150, `opens only to ${h.angleMax}°`);
+    for (const deg of [45, 90, 135, h.angleMax]) {
       const turned = turnAbout(A, h.point, h.dir, deg);
       const v = overlap(turned, B);
       assert(v < 0.05, `arm hits the base at ${deg}°: ${v.toFixed(2)} mm3`);
@@ -380,7 +383,63 @@ await test('joined: the lock bases on a faceplate print as one piece, and the li
     assert(overlap(A, J.pieces[0].wall) < 0.05, `a lid hits the joined bases: ${overlap(A, J.pieces[0].wall).toFixed(2)}`);
   }
   assert(layoutOnBed(r.out.filter((p) => /Lock bases/.test(p.name)), { bedX: BED.x, bedY: BED.y }).fits, 'joined bases do not fit the bed');
+  // the piece joining two straps keeps the straps' profile: chamfered along its top edges, full height inside them
+  const xs = gangCenters(4);
+  const gx = (xs[0] + xs[1]) / 2, sT = LOCK_DEFAULTS.toggle.strapT;
+  const slab = B.intersect(wasm.Manifold.cube([0.2, 400, 0.2]).translate([gx - 0.1, -200, 0.05]));
+  const yTop = slab.boundingBox().max[1];
+  slab.delete();
+  const probe = (/** @type {number} */ y, /** @type {number} */ z) => B.intersect(wasm.Manifold.cube([0.2, 0.1, 0.1]).translate([gx - 0.1, y - 0.05, z - 0.05])).volume() > 0.0005;
+  assert(probe(yTop - 1.5, sT - 0.1), 'the join is not full height inside its edge');
+  assert(!probe(yTop - 0.15, sT - 0.1), 'the join has a square top edge, not the chamfer the straps have');
   B.delete();
+});
+await test('the frame ramps down on the hinge side too, with the knuckles part of the ramp', () => {
+  for (const kind of /** @type {const} */ (['toggle', 'decora'])) {
+    const o = { ...LOCK_DEFAULTS[kind], hinge: /** @type {const} */ ('right'), latchStyle: /** @type {const} */ ('slim'), hingePin: /** @type {const} */ ('printed') };
+    const L = lockLayout(o);
+    const r = buildLock(wasm, o, { arm: null, panel: null });
+    const B = solid(r.parts[0].pieces[0].wall);
+    // hinge on the right: halfway down the ramp beside the frame's wall, near a corner, away from the knuckles
+    const x = L.Xo + L.ramp / 2, y = L.Yo - 1;
+    const col = B.intersect(wasm.Manifold.cube([0.2, 0.2, 20]).translate([x - 0.1, y - 0.1, o.strapT + 0.05]));
+    const top = col.boundingBox().max[2];
+    assert(top > o.strapT + 0.4 && top < o.armHeight - 0.3, `${kind}: no ramp on the hinge side (top at ${top.toFixed(2)})`);
+    col.delete(); B.delete();
+  }
+});
+await test('raised labels: the arm prints face up with its text on top, one filament, and the pause height is given', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('toggle'), Object.assign(newGang('toggle'), { cover: 'swivel' }), newGang('decora')];
+  s.gangs.forEach((g) => { g.labelSet.labelMode = 'raised'; });
+  s.gangs[2].armText = '';
+  const r = buildAll(wasm, s);
+  if (!NC) return;
+  const arm = r.out.find((p) => /lock arm/.test(p.name));
+  assert(arm && arm.pauseZ, 'no pause height on the arm');
+  assert(arm.pieces.length === 1 && arm.pieces[0].filament === 1, 'a raised label should be part of the arm, one filament');
+  const b = meshBounds(arm.pieces[0]);
+  assert(Math.abs(b.min[2]) < 0.01, 'arm not on the bed');
+  assert(Math.abs(b.max[2] - (arm.pauseZ + defaultLabelSetDepth)) < 0.05, `raised text should stand ${defaultLabelSetDepth} mm over the pause (${b.max[2].toFixed(2)} vs ${arm.pauseZ.toFixed(2)})`);
+  assert(r.info.some((i) => /pause at/.test(i.text)), 'no pause note');
+  // the turn lock's text starts at a different height, so it saves on its own, and the parts with no raised text too
+  const prints = splitPrints(r.out, { bedX: BED.x, bedY: BED.y });
+  const zs = new Set(r.out.map((p) => p.pauseZ ?? null));
+  assert(prints.length === zs.size && prints.length >= 3, `${prints.length} prints for ${zs.size} pause heights`);
+  const zOf = new Map(r.out.map((p) => [p.name, p.pauseZ ?? null]));
+  for (const pr of prints) assert(pr.beds.flat().every((p) => zOf.get(p.name) === pr.pauseZ), 'a print mixes pause heights');
+});
+await test('raised labels on a printed plate: it prints face up, with the pause at the face', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.printPlate = true;
+  s.gangs = [Object.assign(newGang('blank'), { plateText: 'Porch' })];
+  s.gangs[0].labelSet.labelMode = 'raised';
+  const r = buildAll(wasm, s);
+  if (!NC) return;
+  const plate = r.out.find((p) => /wall plate/.test(p.name));
+  assert(plate && Math.abs(/** @type {number} */ (plate.pauseZ) - PLATE_DEFAULTS.depth) < 0.01, `pause at ${plate?.pauseZ}`);
+  const b = meshBounds(plate.pieces[0]);
+  assert(b.max[2] > PLATE_DEFAULTS.depth + 0.3, 'the text should stand on top of the face-up plate');
 });
 await test('one piece: the lock frames are built onto the printed plate, which prints face up', () => {
   const s = structuredClone(DEFAULT_SETTINGS);

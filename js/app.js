@@ -7,7 +7,7 @@ import { saveBlob } from '../../mesh-kit/v0.7.1/src/save-file.js';
 import { FONTS, loadFonts } from './label.js';
 import { ICON_GROUPS, getIcon, isBuiltIn, loadAllIcons, allLoaded, searchIcons, iconTokens } from './icons.js';
 import { DEFAULT_SETTINGS, newGang, defaultLockSet, defaultLabelSet, buildAll, BED, LABEL_PICKS } from './model.js';
-import { splitBeds, write3mf } from './export3mf.js';
+import { splitBeds, splitPrints, write3mf } from './export3mf.js';
 import { Viewer } from './viewer.js';
 
 const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -513,7 +513,7 @@ const mm2 = (/** @type {number} */ v) => `${v.toFixed(2)} mm`;
 /** Label style settings. @param {HTMLElement} d @param {(f: FieldSpec) => Binding} bind */
 function labelStyleFields(d, bind) {
   d.append(bSelect(bind(FIELDS.font), 'Font', FONTS.map((f) => [f.id, f.name])));
-  d.append(bSelect(bind(FIELDS.labelMode), 'Label', [['inlay', 'Inlaid, in a second color (flush)'], ['cut', 'Cut in, one color']]));
+  d.append(bSelect(bind(FIELDS.labelMode), 'Label', [['inlay', 'Inlaid, in a second color (flush)'], ['cut', 'Cut in, one color'], ['raised', 'Raised, one filament with a pause to swap color']]));
   d.append(bLetter(bind(FIELDS.letter)));
   d.append(note('A label never goes past its space, 1/4 mm in from each edge. Max keeps it as tall as its space allows as sizes change.'));
   d.append(bAlign(bind(FIELDS.align)));
@@ -976,8 +976,9 @@ async function rebuild() {
   showLast();
   const res = $('result');
   res.textContent = '';
-  const nBeds = splitBeds(last.out, { bedX: BED.x, bedY: BED.y }).length;
-  if (nBeds > 1) last.info.push({ text: `This takes ${nBeds} beds. Save 3MF saves one file for each, keeping each gang's pieces together; On the bed shows the first.`, kind: 'wip' });
+  const prints = splitPrints(last.out, { bedX: BED.x, bedY: BED.y });
+  const nBeds = prints.reduce((a, p) => a + p.beds.length, 0);
+  if (nBeds > 1 && prints.length === 1) last.info.push({ text: `This takes ${nBeds} beds. Save 3MF saves one file for each, keeping each gang's pieces together; On the bed shows the first.`, kind: 'wip' });
   for (const i of last.info) {
     const li = document.createElement('li');
     li.className = i.kind;
@@ -1040,10 +1041,11 @@ const fileBase = () => (S.gangs.length > 4 ? `${S.gangs.length}-gang` : S.gangs.
 $('btn-export').onclick = async () => {
   if (!last || !last.out.length) return;
   const base = fileBase();
-  const beds = splitBeds(last.out, { bedX: BED.x, bedY: BED.y });
-  for (let i = 0; i < beds.length; i++) {
-    const tagName = beds.length > 1 ? `-bed-${i + 1}-of-${beds.length}` : '';
-    const r = await saveBlob(write3mf(beds[i], `SwitchForge ${base}${tagName}`).blob, `switchforge-${base}${tagName}.3mf`);
+  const prints = splitPrints(last.out, { bedX: BED.x, bedY: BED.y });
+  for (const pr of prints) for (let i = 0; i < pr.beds.length; i++) {
+    const pause = pr.pauseZ != null ? `-pause-at-${pr.pauseZ.toFixed(2)}mm` : prints.length > 1 ? '-no-pause' : '';
+    const tagName = pause + (pr.beds.length > 1 ? `-bed-${i + 1}-of-${pr.beds.length}` : '');
+    const r = await saveBlob(write3mf(pr.beds[i], `SwitchForge ${base}${tagName}`).blob, `switchforge-${base}${tagName}.3mf`);
     $('status').textContent = r.message;
   }
 };

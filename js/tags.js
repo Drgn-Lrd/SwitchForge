@@ -8,7 +8,7 @@
  */
 import { SWITCHES, SCREW, KEYSTONE, GANG, plateSize, keystonePorts } from './dims.js';
 import { makeKit, toMesh } from './geom.js';
-import { labelShape, labelSolid, labelCenter } from './label.js';
+import { labelShape, labelSolid, labelCenter, placeLabel } from './label.js';
 
 /**
  * @typedef {object} TagOptions
@@ -68,9 +68,9 @@ export function buildTags(wasm, g, o) {
     const want = [1, -1].filter((s) => both || (s > 0 ? g.top : g.bottom)?.text.trim());
     if (both) {
       const bars = [-1, 1].map((sx) => k.box([sx * barX - o.bar / 2, -inner - 0.01, 0], [sx * barX + o.bar / 2, inner + 0.01, o.thick]));
-      pieces.push({ name: 'Keystone tag', body: k.cut(k.union([tagBody(1), tagBody(-1), ...bars]), holes), labels: [] });
+      pieces.push({ name: 'Keystone tag', body: k.cut(k.union([tagBody(1), tagBody(-1), ...bars]), holes), labels: [], raised: false });
     } else {
-      for (const s of want) pieces.push({ name: s > 0 ? 'Top tag' : 'Bottom tag', body: k.cut(tagBody(s), holes), labels: [] });
+      for (const s of want) pieces.push({ name: s > 0 ? 'Top tag' : 'Bottom tag', body: k.cut(tagBody(s), holes), labels: [], raised: false });
     }
     // labels, inlaid flush in the face
     for (const s of [1, -1]) {
@@ -87,20 +87,21 @@ export function buildTags(wasm, g, o) {
       const piece = both ? pieces[0] : pieces.find((p) => p.name === (s > 0 ? 'Top tag' : 'Bottom tag'));
       if (!piece) continue;
       const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(box, shape, spec.align), spec.depth + 0.01));
-      const placed = k.keep(solid.translate([0, 0, o.thick - spec.depth]));
-      const inTag = k.keep(placed.intersect(piece.body));
-      piece.body = k.keep(piece.body.subtract(placed));
-      if (spec.mode === 'inlay') piece.labels.push(inTag);
+      const r = placeLabel(k, piece.body, solid, o.thick, spec);
+      piece.body = r.body;
+      if (r.label) piece.labels.push(r.label);
+      if (spec.mode === 'raised') piece.raised = true;
     }
-    const flip = (/** @type {any} */ m) => k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, o.thick]));
+    // face down, or face up when a tag has raised text on it
+    const flip = (/** @type {any} */ m, /** @type {boolean} */ up) => (up ? m : k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, o.thick])));
     /** @type {import('./lock.js').Part[]} */
     const parts = pieces.map((p) => {
-      const out = [{ name: p.name, wall: toMesh(p.body), print: toMesh(flip(p.body)), filament: 1 }];
+      const out = [{ name: p.name, wall: toMesh(p.body), print: toMesh(flip(p.body, !!p.raised)), filament: 1 }];
       if (p.labels.length) {
         const lab = k.union(p.labels);
-        out.push({ name: 'Label', wall: toMesh(lab), print: toMesh(flip(lab)), filament: 2 });
+        out.push({ name: 'Label', wall: toMesh(lab), print: toMesh(flip(lab, !!p.raised)), filament: 2 });
       }
-      return { name: p.name, role: /** @type {'plate'} */ ('plate'), pieces: out, hinge: null };
+      return { name: p.name, role: /** @type {'plate'} */ ('plate'), pieces: out, hinge: null, ...(p.raised ? { pauseZ: o.thick } : {}) };
     });
     return { parts, notes, layout: L };
   } finally {
