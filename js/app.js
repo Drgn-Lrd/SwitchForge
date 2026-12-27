@@ -33,7 +33,7 @@ try {
   note.className = 'small mk-muted no-3d';
   note.textContent = 'The 3D preview needs WebGL, which this browser has turned off. Everything else, Save 3MF included, still works.';
   $('viewport').append(note);
-  viewer = { colors: {}, applyTheme() {}, show() {}, setMode() {}, frame() {}, focusOn() {}, setOpen() {}, setShowSwitches() {} };
+  viewer = { colors: {}, applyTheme() {}, show() {}, setMode() {}, frame() {}, focusOn() {}, setOpen() {}, setPrintOnly() {} };
 }
 
 // ---------- sliders bound to settings
@@ -908,11 +908,11 @@ const setPressed = (/** @type {string} */ id, /** @type {boolean} */ on) => $(id
 $('v-wall').onclick = () => { viewer.setMode('wall'); setPressed('v-wall', true); setPressed('v-bed', false); $('open-bar').hidden = false; };
 $('v-bed').onclick = () => { viewer.setMode('bed'); setPressed('v-wall', false); setPressed('v-bed', true); $('open-bar').hidden = true; };
 $('v-frame').onclick = () => viewer.frame();
-const swBtn = $('v-switches');
-swBtn.onclick = () => {
-  const on = swBtn.getAttribute('aria-pressed') !== 'true';
-  swBtn.setAttribute('aria-pressed', String(on));
-  viewer.setShowSwitches(on);
+const printOnlyBtn = $('v-print-only');
+printOnlyBtn.onclick = () => {
+  const on = printOnlyBtn.getAttribute('aria-pressed') !== 'true';
+  printOnlyBtn.setAttribute('aria-pressed', String(on));
+  viewer.setPrintOnly(on);
 };
 const openEl = /** @type {HTMLInputElement} */ ($('open'));
 openEl.addEventListener('input', () => viewer.setOpen(Number(openEl.value) / 100));

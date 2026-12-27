@@ -26,6 +26,8 @@ It runs entirely in your browser: nothing is uploaded.
   more than one gang, the ☰ menu (and the ‹ › buttons) shows one gang's card at a time and centers the preview on it,
   or All gangs shows every card. When the parts don't fit one bed, Save 3MF saves a file for each bed, with each
   gang's pieces kept together.
+- **Print only view:** the Print only button hides the wall, the plate you have and the switches, so the preview shows
+  just the parts you print, where they go.
 - **Finger tab:** a toggle lock's sticks out past the latch. A Decora lid's points up from a top-half lid and down
   from a bottom-half lid by default (out past the latch on a full lid), which keeps it narrow beside its neighbor and
   still gives you something to grab; you can set it to any of those.

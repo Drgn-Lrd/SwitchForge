@@ -122,8 +122,10 @@ export class Viewer {
     wall.position.z = -0.05;
     this.wallMesh = wall;
     this.wallGroup.add(wall);
-    // a stock plate when none is being printed
+    // a stock plate when none is being printed; hidden with the wall and the switches in the print-only view
     const plates = s.stockPlates ?? [];
+    this.stockGroup = new THREE.Group();
+    this.wallGroup.add(this.stockGroup);
     for (const p of [...plates, ...s.parts]) {
       const g = new THREE.Group();
       for (const q of p.pieces) {
@@ -140,14 +142,14 @@ export class Viewer {
         this.arms.push({ group: pivot, hinge: p.hinge, offset: p.offset });
       } else {
         g.position.set(p.offset[0], p.offset[1], p.offset[2]);
-        this.wallGroup.add(g);
+        (plates.includes(p) ? this.stockGroup : this.wallGroup).add(g);
       }
     }
     // the switches: a solid body filling each opening back to the wall, and the toggle or rocker
     this.switchGroup = new THREE.Group();
     for (const sw of s.switches) this.switchGroup.add(this.switchModel(sw, s.depth));
-    this.switchGroup.visible = this.showSwitches !== false;
     this.wallGroup.add(this.switchGroup);
+    this.applyPrintOnly();
     this.setOpen(this.open);
     // the bed
     const bed = new THREE.Mesh(new THREE.PlaneGeometry(s.bed.x, s.bed.y), new THREE.MeshStandardMaterial({ color: cssColor('--raised'), roughness: 1 }));
@@ -262,10 +264,17 @@ export class Viewer {
     return g;
   }
 
-  /** Show or hide the switches, for a clear view through the openings. @param {boolean} on */
-  setShowSwitches(on) {
-    this.showSwitches = on;
-    if (this.switchGroup) this.switchGroup.visible = on;
+  /** Print only: show just the parts you print, without the wall, the plate you have or the switches. @param {boolean} on */
+  setPrintOnly(on) {
+    this.printOnly = on;
+    this.applyPrintOnly();
+  }
+
+  applyPrintOnly() {
+    const show = !this.printOnly;
+    if (this.switchGroup) this.switchGroup.visible = show;
+    if (this.stockGroup) this.stockGroup.visible = show;
+    if (this.wallMesh) this.wallMesh.visible = show;
   }
 
   /** @param {number} t 0 shut to 1 fully open */

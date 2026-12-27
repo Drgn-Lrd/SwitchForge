@@ -580,6 +580,25 @@ for (const ports of [1, 2, 3, 4, 6]) {
   }
 }
 
+await test('keystone jacks fit: the standard 14.9 x 19.2 mm cutout, and room behind the panel for each jack and its clips', () => {
+  assert(KEYSTONE.w === 14.9 && KEYSTONE.h === 19.2, 'not the standard keystone cutout');
+  for (const ports of [1, 2, 3, 4, 6]) for (const n of [1, 2, 3]) for (const size of /** @type {const} */ (['standard', 'midway', 'jumbo'])) {
+    const g = { kind: /** @type {'keystone'} */ ('keystone'), ports, portSide: /** @type {'right'} */ ('right'), labelPos: /** @type {'below'} */ ('below'), covered: null, label: null, portLabels: [] };
+    const o = { ...PLATE_DEFAULTS, size };
+    const r = buildPlate(wasm, Array.from({ length: n }, () => ({ ...g })), o);
+    const m = solid(r.part.pieces[0].wall);
+    for (const cx of gangCenters(n)) for (const q of keystonePorts(ports)) {
+      // the jack's body (16.6 mm wide) and, above and below the cutout, its latch and hook reach 3.5 mm onto the back
+      const bw = 16.6, bh = KEYSTONE.h + 7;
+      const box = wasm.Manifold.cube([bw, bh, o.depth - o.jackPanel - 0.02]).translate([cx + q.x - bw / 2, q.y - bh / 2, -0.5]);
+      const v = m.intersect(box).volume();
+      assert(v < 0.01, `${size} ${n}-gang, ${ports} ports: plate in the way behind the port at ${q.x}, ${q.y} (${v.toFixed(2)} mm³)`);
+      box.delete();
+    }
+    m.delete();
+  }
+});
+
 await test('keystone plate with a label above the ports and one below', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.printPlate = true;
