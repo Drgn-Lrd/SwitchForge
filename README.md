@@ -77,6 +77,10 @@ line up with every switch box.
 
 ## The hinge
 
+The hinge sits in over the frame's wall on its side, just clear of the switch opening, and the frame's wall there
+stays low under the arm's knuckle. That keeps each lock narrow, so two Decora lids side by side fit whichever way they
+hinge.
+
 By default the arm has short printed pins at both ends of its knuckle. They snap down slots in the frame's knuckles
 once, and then the arm turns. Or pick a piece of 1.75 mm filament as the pin, cut to the length the page shows (22 mm
 for a toggle lock, 50 mm for a Decora lid): the frame's knuckles hold the pin (1.95 mm hole) and the arm turns on it

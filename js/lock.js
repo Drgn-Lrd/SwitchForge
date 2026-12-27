@@ -106,8 +106,10 @@ export function lockLayout(o) {
   // local frame: the hinge is on the -X side
   const lw = o.windowW, lh = o.windowH;
   const Xo = lw / 2 + o.wall, Yo = lh / 2 + o.wall;
-  const RK = Math.min(3, Math.max(2.3, o.armT - 0.5)); // knuckle radius: smaller on a thin, low arm
-  const axisX = -(Xo + RK + GAP_K);
+  const RK = Math.min(2.6, Math.max(2.2, o.armT - 0.7)); // knuckle radius: smaller on a thin, low arm
+  // the hinge sits in over the frame's wall on that side, just clear of the opening, so the lock stays narrow there
+  const axisX = -(lw / 2 + RK + GAP_K);
+  const notchEnd = Math.max(-Xo + 1.2, axisX + RK + 1.9); // the arm's notches beside the frame's knuckles end here
   const armTop = o.armHeight + o.armT;
   const zc = armTop - RK;
   // the band the arm or lid covers, first in wall (gang) Y, then in the local frame
@@ -152,6 +154,7 @@ export function lockLayout(o) {
   if (!plate) {
     // the strap is as wide on the free side as on the hinge side, so the lock sits even on the switch
     local[2] = Math.max(local[2], Math.min(-local[0], cap));
+    local[0] = Math.min(local[0], -local[2]);
   }
   // the hook latch's nub goes on the ramp's foot, and its finger hangs into a pocket in the strap there
   const edgeX = Xo + ramp;
@@ -201,10 +204,10 @@ export function lockLayout(o) {
   const grow = (/** @type {number[]} */ a, /** @type {number[] | null} */ b) => (b ? [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])] : a);
   const reachBox = grow(grow(grow(strap, latchBox), rotBox([Xo, band[0], xEnd, band[1]], turn)), tab ? rotBox([tab.x0, tab.y0, tab.x1, tab.y1], turn) : null);
   // the arm's label area on its outer face, in world (gang) coordinates
-  const armArea = rotBox([-Xo + 1.45, band[0] + 0.25, xEnd - 0.25, band[1] - 0.25], turn); // 1/4 mm in from the edges (the hinge notches end at -Xo + 1.2)
+  const armArea = rotBox([notchEnd + 0.25, band[0] + 0.25, xEnd - 0.25, band[1] - 0.25], turn); // 1/4 mm in from the edges and the hinge notches
   const openEnd = rot2(2 * axisX - xEnd, yH, turn); // where the arm's tip lands when open
   const dowels = plate ? [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]].map(([x, y]) => rot2(x, y, turn)) : [];
-  return { sw, turn, lw, lh, Xo, Yo, RK, ramp, axisX, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, tab, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
+  return { sw, turn, lw, lh, Xo, Yo, RK, ramp, axisX, notchEnd, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, tab, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
 }
 
 /**
@@ -234,7 +237,9 @@ export function buildLock(wasm, o, labels) {
     const frameBody = rp > 0.2
       ? k.keep(wasm.Manifold.hull([k.rbox(-Xo, -Yo - rp, Xo + rp, Yo + rp, z0, z0 + 0.01, 2 + rp), k.rboxTop(-Xo, -Yo, Xo, Yo, o.armHeight - 0.6, o.armHeight, 2, 0.4)]))
       : k.rboxTop(-Xo, -Yo, Xo, Yo, z0, o.armHeight, 2, 0.6);
-    const frameParts = [frameBody];
+    // the frame's wall on the hinge side stays low, under the arm's knuckle and clear of the arm as it swings over
+    const hingeCut = k.box([-Xo - 1, -Yo - rp - 1, zc - SWEEP - GAP_K], [axisX + SWEEP + GAP_K, Yo + rp + 1, o.armHeight + 1]);
+    const frameParts = [k.keep(frameBody.subtract(hingeCut))];
     for (const s of [-1, 1]) {
       const y0 = s > 0 ? yH + ak + GAP_END : yH - Lh / 2, y1 = s > 0 ? yH + Lh / 2 : yH - ak - GAP_END;
       frameParts.push(k.box([axisX - RK, y0, z0], [-Xo + 0.8, y1, zc]));
@@ -259,6 +264,8 @@ export function buildLock(wasm, o, labels) {
     const cuts = [
       k.box([-L.lw / 2, -L.lh / 2, -1], [L.lw / 2, L.lh / 2, o.armHeight + 5]),
     ];
+    // the frame's wall on the hinge side gives way where the arm's knuckle sits and swings
+    cuts.push(k.cylY(axisX, zc, yH - ak - GAP_END, yH + ak + GAP_END, SWEEP + GAP_K));
     if (o.hingePin === 'printed') {
       // a hole in each frame knuckle's inner face for the arm's pin, and a slot down from the top that the pin snaps
       // down once; the slot also roofs the hole, so it prints without support
@@ -303,7 +310,7 @@ export function buildLock(wasm, o, labels) {
       // a low arm swings its knuckle close to the strap: lower the strap there, between the frame's knuckles
       const floor = Math.max(0.8, zc - SWEEP - 0.4);
       if (floor < o.strapT) {
-        const ch = rotBox([axisX - RK - 1, yH - ak - GAP_END + 0.05, -Xo, yH + ak + GAP_END - 0.05], turn);
+        const ch = rotBox([axisX - RK - 1, yH - ak - GAP_END + 0.05, axisX + SWEEP + GAP_K, yH + ak + GAP_END - 0.05], turn);
         screwCuts.push(k.box([ch[0], ch[1], floor], [ch[2], ch[3], o.strapT + 0.1]));
       }
       base = k.cut(k.union([strap, frame]), screwCuts);
@@ -337,7 +344,7 @@ export function buildLock(wasm, o, labels) {
     const notch = [];
     for (const s of [-1, 1]) {
       const y0 = s > 0 ? yH + ak : yH - (Lh / 2 + GAP_END + 0.2), y1 = s > 0 ? yH + Lh / 2 + GAP_END + 0.2 : yH - ak;
-      notch.push(k.box([axisX - RK - 2, y0, o.armHeight - 5], [-Xo + 1.2, y1, L.armTop + 1]));
+      notch.push(k.box([axisX - RK - 2, y0, o.armHeight - 5], [L.notchEnd, y1, L.armTop + 1]));
     }
     if (o.hingePin !== 'printed') notch.push(k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinArm / 2, -1));
     arm = k.cut(arm, notch);

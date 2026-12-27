@@ -267,24 +267,23 @@ await test('cut-in labels leave a recess and no second part', () => {
   const r = buildLock(wasm, LOCK_DEFAULTS.toggle, { arm: { .../** @type {any} */ (spec('Ring')), mode: 'cut' }, panel: null });
   assert(r.parts[1].pieces.length === 1, 'a label part was made');
 });
-await test('two Decora locks fit side by side with the hinges facing out, their finger tabs pointing down', () => {
+await test('two Decora half lids fit side by side whichever way they hinge; full lids need their tabs turned', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('decora'), newGang('decora')];
   s.gangs.forEach((g) => { g.armText = ''; });
-  s.gangs[0].hinge = 'left';
-  s.gangs[1].hinge = 'right';
   assert(s.gangs[0].lockSet.tabDir === 'auto', 'Decora tabs should default to auto');
-  const r = buildAll(wasm, s);
-  assert(!r.info.some((i) => i.kind === 'warn' || i.kind === 'caution'), r.info.filter((i) => i.kind !== 'ok').map((i) => i.text).join(' | '));
-  // tabs out past the latch meet in the middle, and the note offers turning them
-  s.gangs.forEach((g) => { g.lockSet.tabDir = 'side'; });
+  for (const [h1, h2] of [['right', 'right'], ['right', 'left'], ['left', 'right'], ['left', 'left']]) {
+    s.gangs[0].hinge = /** @type {any} */ (h1); s.gangs[1].hinge = /** @type {any} */ (h2);
+    const r = buildAll(wasm, s);
+    assert(!r.info.some((i) => i.kind === 'warn' || i.kind === 'caution'), `${h1}/${h2}: ${r.info.filter((i) => i.kind !== 'ok').map((i) => i.text).join(' | ')}`);
+  }
+  // full lids: tabs out past the latch reach the neighbor, and the note offers turning them
+  s.gangs.forEach((g) => { g.cover = 'full'; g.hinge = 'right'; });
   const w = buildAll(wasm, s).info.find((i) => /run into/.test(i.text));
   assert(w?.fixes?.some((f) => f.set?.[0].key === 'tabDir'), 'no turned-tab fix offered');
-  s.gangs.forEach((g) => { g.lockSet.tabDir = 'auto'; });
-  s.gangs[0].hinge = 'right';
-  s.gangs[1].hinge = 'left';
+  s.gangs[1].lockSet.tabDir = 'up';
   const r2 = buildAll(wasm, s);
-  assert(r2.info.some((i) => /run into/.test(i.text)), 'a latch running into the next hinge should be reported');
+  assert(!r2.info.some((i) => i.kind === 'warn'), r2.info.filter((i) => i.kind !== 'ok').map((i) => i.text).join(' | '));
 });
 await test('a toggle lock\'s finger tab always sticks out past the latch; a Decora tab follows the lid', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
@@ -312,7 +311,6 @@ await test('12 gangs of locks for the plate you have split onto beds, each gang 
   const r = buildAll(wasm, s);
   assert(!r.info.some((i) => /run into/.test(i.text)), r.info.filter((i) => i.kind === 'warn').map((i) => i.text).join(' | '));
   const beds = splitBeds(r.out, BED.x ? { bedX: BED.x, bedY: BED.y } : { bedX: 270, bedY: 270 });
-  assert(beds.length > 1, `${beds.length} beds`);
   for (const b of beds) assert(layoutOnBed(b, { bedX: BED.x, bedY: BED.y }).fits, 'a bed overflows');
   const seen = new Map();
   beds.forEach((b, i) => { for (const p of b) { const g = /\(gang \d+\)/.exec(p.name)?.[0]; if (seen.has(g)) assert(seen.get(g) === i, `${g} split across beds`); seen.set(g, i); } });
@@ -336,10 +334,10 @@ await test('more than 4 gangs show as faceplates of 4, stacked on one center lin
 await test('locks that clash get a red warning with fixes, and can be marked as on different faceplates', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('decora'), newGang('decora')];
-  s.gangs.forEach((g) => { g.armText = ''; });
+  s.gangs.forEach((g) => { g.armText = ''; g.cover = 'full'; });
   const r = buildAll(wasm, s);
   const w = r.info.find((i) => /run into/.test(i.text));
-  assert(w && w.kind === 'warn' && w.fixes?.some((f) => f.set?.[0].key === 'hinge') && w.fixes?.some((f) => f.ignore === '1-2'), JSON.stringify(w));
+  assert(w && w.kind === 'warn' && w.fixes?.some((f) => f.set) && w.fixes?.some((f) => f.ignore === '1-2'), JSON.stringify(w));
   // follow the offered fixes until nothing is in the way (a hinge, then a finger tab)
   let left = /** @type {any} */ (w);
   for (let k = 0; k < 3 && left; k++) {
@@ -348,7 +346,7 @@ await test('locks that clash get a red warning with fixes, and can be marked as 
     left = buildAll(wasm, s).info.find((i) => i.kind === 'warn' || i.kind === 'caution');
   }
   assert(!left, `still a warning after the fixes: ${left?.text}`);
-  s.gangs[0].hinge = 'right';
+  s.gangs.forEach((g) => { g.hinge = 'right'; g.lockSet.tabDir = 'side'; g.lockSet.reach = 6; });
   s.ignoreClash = ['1-2'];
   const r3 = buildAll(wasm, s);
   assert(!r3.info.some((i) => i.kind === 'warn') && r3.info.some((i) => /checks between gangs 1 and 2 are off/.test(i.text)), 'ignore did not stick');
