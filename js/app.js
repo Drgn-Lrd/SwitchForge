@@ -258,7 +258,7 @@ const FIELDS = {
   depth: F('label', 'depth', 'all'), iconWeight: F('label', 'iconWeight', 'all'), thicken: F('label', 'thicken', 'all'),
   hinge: F('gang', 'hinge', 'all', true), labelOn: F('gang', 'labelOn', 'all', true), platePos: F('gang', 'platePos', 'all'),
   cover: F('gang', 'cover', 'kind', true), panel: F('gang', 'panel', 'kind', true),
-  reach: F('lock', 'reach', 'all'), tabDir: F('lock', 'tabDir', 'all'), latchStyle: F('lock', 'latchStyle', 'all'), latch: F('lock', 'latch', 'all'),
+  reach: F('lock', 'reach', 'all'), tabDir: F('lock', 'tabDir', 'kind'), latchStyle: F('lock', 'latchStyle', 'all'), latch: F('lock', 'latch', 'all'),
   hingePin: F('lock', 'hingePin', 'all'), pinBase: F('lock', 'pinBase', 'all'), pinArm: F('lock', 'pinArm', 'all'), strapT: F('lock', 'strapT', 'all'),
   armHeight: F('lock', 'armHeight', 'kind'), fullHeight: F('lock', 'fullHeight', 'kind'), armW: F('lock', 'armW', 'kind'),
   windowW: F('lock', 'windowW', 'kind'), windowH: F('lock', 'windowH', 'kind'), coverFrac: F('lock', 'coverFrac', 'kind'),
@@ -520,8 +520,7 @@ function labelStyleFields(d, bind) {
 /** Latch, hinge and strap, for any lock. @param {HTMLElement} d @param {(f: FieldSpec) => Binding} bind @param {any} L @param {boolean} lid */
 function latchFields(d, bind, L, lid) {
   d.append(bSlider(bind(FIELDS.reach), 'Finger tab', 0, 16, 1, mm));
-  d.append(bSelect(bind(FIELDS.tabDir), 'Finger tab points', [['side', 'Out past the latch'], ['up', 'Up, from the free end'], ['down', 'Down, from the free end']]));
-  if (L.tabDir && L.tabDir !== 'side') d.append(note('Turned up or down, the tab keeps the lock narrow beside its neighbor and still gives you something to grab.'));
+
   d.append(bSelect(bind(FIELDS.latchStyle), 'Latch', [['slim', 'Slim snap: pegs on the tab into posts'], ['hook', 'Snap hook on the tab']]));
   d.append(bSlider(bind(FIELDS.latch), 'Latch grip', 0, 0.9, 0.1, (v) => (v ? `${v.toFixed(1)} mm` : 'off')));
   d.append(note(L.latchStyle === 'slim'
@@ -553,6 +552,8 @@ function decoraSizes(d, bind, half) {
   d.append(bSlider(bind(FIELDS.armHeight), 'Lid height above the plate', 4, 14, 0.5, mm));
   d.append(note('Measure how far the raised end of the rocker sticks out from the plate, and set this 1 to 2 mm more.'));
   if (half) d.append(bSlider(bind(FIELDS.coverFrac), 'Half lid covers', 0.25, 0.6, 0.05, (v) => `${Math.round(v * 100)}% of the rocker`));
+  d.append(bSelect(bind(FIELDS.tabDir), 'Finger tab points', [['auto', 'Auto: up on a top lid, down on a bottom lid, out on a full lid'], ['side', 'Out past the latch'], ['up', 'Up, from the free end'], ['down', 'Down, from the free end']]));
+  d.append(note('Up or down keeps the lid narrow beside its neighbor and still gives you something to grab.'));
 }
 const COVERS = /** @type {Record<string, [string, string][]>} */ ({
   decora: [['bottom', 'Lid over the bottom half'], ['top', 'Lid over the top half'], ['full', 'Lid over the whole rocker']],

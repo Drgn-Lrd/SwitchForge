@@ -13,7 +13,7 @@ import { configureLabels, loadFonts, labelShape, splitRuns, traceAlpha } from '.
 import { loadAllIcons, searchIcons, getIcon } from '../js/icons.js';
 import { buildLock, lockLayout, LOCK_DEFAULTS } from '../js/lock.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox, portLabelBoxes } from '../js/plate.js';
-import { DEFAULT_SETTINGS, newGang, buildAll, BED } from '../js/model.js';
+import { DEFAULT_SETTINGS, newGang, buildAll, BED, lockOptions } from '../js/model.js';
 import { layoutOnBed, write3mf, splitBeds } from '../js/export3mf.js';
 import { SWITCHES, SCREW, KEYSTONE, keystonePorts, gangCenters } from '../js/dims.js';
 import { meshBounds, rot2 } from '../js/geom.js';
@@ -267,24 +267,32 @@ await test('cut-in labels leave a recess and no second part', () => {
   const r = buildLock(wasm, LOCK_DEFAULTS.toggle, { arm: { .../** @type {any} */ (spec('Ring')), mode: 'cut' }, panel: null });
   assert(r.parts[1].pieces.length === 1, 'a label part was made');
 });
-await test('two Decora locks fit side by side with the hinges facing out and the finger tabs turned', () => {
+await test('two Decora locks fit side by side with the hinges facing out, their finger tabs pointing down', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('decora'), newGang('decora')];
   s.gangs.forEach((g) => { g.armText = ''; });
   s.gangs[0].hinge = 'left';
   s.gangs[1].hinge = 'right';
-  // the two finger tabs meet in the middle; turning them up or down clears them
-  const r1 = buildAll(wasm, s);
-  const w = r1.info.find((i) => /run into/.test(i.text));
-  assert(w?.fixes?.some((f) => f.set?.[0].key === 'tabDir'), 'no turned-tab fix offered');
-  s.gangs[0].lockSet.tabDir = 'down';
-  s.gangs[1].lockSet.tabDir = 'up';
+  assert(s.gangs[0].lockSet.tabDir === 'auto', 'Decora tabs should default to auto');
   const r = buildAll(wasm, s);
   assert(!r.info.some((i) => i.kind === 'warn' || i.kind === 'caution'), r.info.filter((i) => i.kind !== 'ok').map((i) => i.text).join(' | '));
+  // tabs out past the latch meet in the middle, and the note offers turning them
+  s.gangs.forEach((g) => { g.lockSet.tabDir = 'side'; });
+  const w = buildAll(wasm, s).info.find((i) => /run into/.test(i.text));
+  assert(w?.fixes?.some((f) => f.set?.[0].key === 'tabDir'), 'no turned-tab fix offered');
+  s.gangs.forEach((g) => { g.lockSet.tabDir = 'auto'; });
   s.gangs[0].hinge = 'right';
   s.gangs[1].hinge = 'left';
   const r2 = buildAll(wasm, s);
   assert(r2.info.some((i) => /run into/.test(i.text)), 'a latch running into the next hinge should be reported');
+});
+await test('a toggle lock\'s finger tab always sticks out past the latch; a Decora tab follows the lid', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  const t = newGang('toggle');
+  /** @type {any} */ (t.lockSet).tabDir = 'up';
+  assert(lockOptions(s, t).tabDir === 'side', 'toggle tab turned');
+  const d = newGang('decora');
+  for (const [cover, want] of [['bottom', 'down'], ['top', 'up'], ['full', 'side']]) { d.cover = /** @type {any} */ (cover); assert(lockOptions(s, d).tabDir === want, `${cover}: ${lockOptions(s, d).tabDir}`); }
 });
 await test('new locks start with printed hinge pins and the slim snap, set per gang', () => {
   const s = structuredClone(DEFAULT_SETTINGS);

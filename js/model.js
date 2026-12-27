@@ -58,7 +58,8 @@ export function defaultLabelSet() {
  * @property {number} coverFrac Decora: how much of the rocker a half lid covers
  * @property {number} reach finger tab past the frame, mm
  * @property {'hook'|'slim'} latchStyle
- * @property {'side'|'up'|'down'} tabDir which way the finger tab sticks out
+ * @property {'auto'|'side'|'up'|'down'} tabDir Decora: which way the finger tab sticks out (auto: up from a top-half lid,
+ *   down from a bottom-half lid, out past the latch on a full lid); a toggle lock's tab always sticks out past the latch
  * @property {number} latch latch grip, mm (0: none)
  * @property {'filament'|'printed'} hingePin
  * @property {number} pinBase filament pin hole in the frame's knuckles, mm
@@ -69,7 +70,7 @@ export function defaultLabelSet() {
 /** @param {string} kind @returns {LockSet} */
 export function defaultLockSet(kind) {
   return kind === 'decora'
-    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: 0.45, reach: 6, latchStyle: 'slim', tabDir: 'side', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 }
+    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: 0.45, reach: 6, latchStyle: 'slim', tabDir: 'auto', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 }
     : { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, coverFrac: 0.45, reach: 6, latchStyle: 'slim', tabDir: 'side', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 };
 }
 
@@ -160,7 +161,7 @@ export function lockOptions(s, g, inPlate = s.gangs.length) {
     windowH: kind === 'toggle' ? L.windowH : base.windowH,
     armW: kind === 'toggle' ? L.armW : base.armW,
     reach: L.reach,
-    tabDir: L.tabDir ?? 'side',
+    tabDir: kind === 'toggle' ? 'side' : (L.tabDir ?? 'auto') === 'auto' ? (cover === 'top' ? 'up' : cover === 'bottom' ? 'down' : 'side') : /** @type {any} */ (L.tabDir),
     armHeight: kind === 'toggle' && cover === 'full' ? L.fullHeight : L.armHeight,
     coverFrac: L.coverFrac,
     cover,
@@ -328,6 +329,7 @@ export function buildAll(wasm, s, cache = new Map()) {
     const tabFixes = [];
     for (const t of [a.hinge === 'left' ? a : null, b.hinge === 'right' ? b : null]) {
       if (!t || t.tabDir !== 'side' || t.reachMm <= 0) continue;
+      if (s.gangs[t.i].kind === 'decora')
       for (const dir of ['up', 'down']) tabFixes.push({ label: `Turn gang ${t.i + 1}'s finger tab ${dir}`, set: [{ gang: t.i, where: 'lock', key: 'tabDir', value: dir }] });
       const half = Math.floor(t.reachMm / 2);
       tabFixes.push({ label: `Finger tab on gang ${t.i + 1}: ${half} mm`, set: [{ gang: t.i, where: 'lock', key: 'reach', value: half }] });

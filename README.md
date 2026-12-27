@@ -26,11 +26,12 @@ It runs entirely in your browser: nothing is uploaded.
   more than one gang, the ☰ menu (and the ‹ › buttons) shows one gang's card at a time and centers the preview on it,
   or All gangs shows every card. When the parts don't fit one bed, Save 3MF saves a file for each bed, with each
   gang's pieces kept together.
-- **Finger tab:** out past the latch, or turned to point up or down from the free end, which keeps the lock narrow
-  beside its neighbor and still gives you something to grab.
+- **Finger tab:** a toggle lock's sticks out past the latch. A Decora lid's points up from a top-half lid and down
+  from a bottom-half lid by default (out past the latch on a full lid), which keeps it narrow beside its neighbor and
+  still gives you something to grab; you can set it to any of those.
 - **Neighbor checks:** on one faceplate, locks that run into each other closed, or a lid that hits its neighbor
   before it opens to 90 degrees, get a red note; two that can each open but not both at once get a yellow one. Each
-  comes with fix buttons (move a hinge, turn a finger tab up or down, shorten it) and a "they go on different faceplates" button that
+  comes with fix buttons (move a hinge, turn a Decora finger tab up or down, shorten it) and a "they go on different faceplates" button that
   turns the check off for that pair.
 - **Settings for each gang:** each gang's card (Gang 1, Gang 2 and so on) holds everything that can differ between
   gangs: what's in it (toggle, Decora, keystone or blank), its labels and their style (font, letter height, alignment,
