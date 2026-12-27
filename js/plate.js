@@ -17,6 +17,8 @@ import { labelShape, labelSolid, labelCenter } from './label.js';
  * @property {number} chamfer front edge chamfer, mm
  * @property {number} jackPanel plate thickness around a keystone opening, where the jack clips on, mm
  * @property {number} jackFit added to the keystone opening's width and height, mm
+ * @property {boolean} [faceUp] print face up (lock frames built onto the plate); otherwise face down
+ * @property {{ positions: ArrayLike<number>, indices: ArrayLike<number> }[]} [frames] lock frames to build onto the face, in plate coordinates
  */
 /** @type {PlateOptions} */
 export const PLATE_DEFAULTS = { size: 'standard', depth: 5.5, face: 2.6, skirt: 1.8, chamfer: 1.2, jackPanel: 1.8, jackFit: 0 };
@@ -28,8 +30,7 @@ export const PLATE_DEFAULTS = { size: 'standard', depth: 5.5, face: 2.6, skirt: 
  * @property {(import('./lock.js').LabelSpec | null)[]} [portLabels] a label beside each keystone port
  * @property {'right'|'left'} [portSide] which side of a single column the port labels go
  * @property {(import('./lock.js').LabelSpec | null)[]} [aboveBelow] keystone: a label above the ports and one below, in place of labels beside each port
- * @property {number[][]} [dowels] holes for a lock frame's filament dowels, in plate coordinates
- * @property {number} [dowelD] dowel hole diameter, mm
+ * @property {number[][][]} [pocket] outline of the pocket a lock frame's foot sits in, in plate coordinates (rings)
  * @property {import('./lock.js').LabelSpec | null} label
  * @property {'below'|'above'} labelPos
  * @property {number[] | null} covered y range [y0, y1] that a lock cover's strap hides, or null
@@ -120,7 +121,13 @@ export function buildPlate(wasm, gangs, o) {
           if (o.face > o.jackPanel + 0.05) cuts.push(k.box([x - jw / 2 - 1.5, q.y - jh / 2 - 4, -1], [x + jw / 2 + 1.5, q.y + jh / 2 + 4, D - o.jackPanel]));
         }
       }
-      for (const [x, y] of g.dowels ?? []) cuts.push(k.cyl(x, y, D - 2, 3, (g.dowelD ?? 1.95) / 2));
+      if (g.pocket?.length) {
+        // a shallow pocket the lock frame's foot drops into, so it lines up and glues in place
+        const cs = new wasm.CrossSection(g.pocket, 'EvenOdd');
+        const m = cs.extrude(1.6);
+        cuts.push(k.keep(m.translate([0, 0, D - 0.6])));
+        cs.delete(); m.delete();
+      }
       for (const sy of [-sw.screwGap / 2, sw.screwGap / 2]) {
         bosses.push(k.cyl(cx, sy, 0.2, D - o.face - 0.1, 4.5));
         cuts.push(k.cyl(cx, sy, -1, D + 2, SCREW.hole / 2));
@@ -210,7 +217,12 @@ export function buildPlate(wasm, gangs, o) {
         if (spec.mode === 'inlay') labels.push(inPlate);
       });
     });
-    const flip = (/** @type {any} */ m) => k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, D]));
+    // lock frames built onto the face make one piece, which then prints face up
+    if (o.frames?.length) {
+      const fs = o.frames.map((f) => k.keep(new wasm.Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(f.positions), triVerts: new Uint32Array(f.indices) }))));
+      plate = k.union([plate, ...fs]);
+    }
+    const flip = (/** @type {any} */ m) => (o.faceUp ? m : k.keep(k.keep(m.rotate([180, 0, 0])).translate([0, 0, D])));
     const pieces = [{ name: 'Wall plate', wall: toMesh(plate), print: toMesh(flip(plate)), filament: 1 }];
     if (labels.length) {
       const lb = k.union(labels);

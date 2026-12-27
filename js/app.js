@@ -107,6 +107,8 @@ function bindStatic(id, path, after) {
   };
 }
 bindStatic('plate-size', 'plateSize');
+bindStatic('plate-frames', 'plate.frames');
+bindStatic('join-bases', 'joinBases');
 bindStatic('print-plate', 'printPlate', () => renderGangs());
 /** A printed plate goes up to 4 gangs; locks and tags for the plate you have go up to 12. */
 function gangLimits() {
@@ -114,6 +116,7 @@ function gangLimits() {
   pp.disabled = S.gangs.length > 4 && !S.printPlate;
   for (const o of /** @type {HTMLSelectElement} */ ($('gangs')).options) o.disabled = S.printPlate && Number(o.value) > 4;
   $('plate-limit').hidden = !(S.gangs.length > 4 || S.printPlate);
+  $('join-row').hidden = S.printPlate || S.gangs.length < 2;
 }
 const gangSel = /** @type {HTMLSelectElement} */ ($('gangs'));
 syncers.push(() => { gangSel.value = String(S.gangs.length); });

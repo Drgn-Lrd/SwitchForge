@@ -36,6 +36,7 @@ import { labelShape, labelSolid, labelCenter } from './label.js';
  *   printed: short pins on the arm's knuckle snap down slots into holes in the frame's knuckles
  * @property {number} latch latch grip: how far the hook reaches under its nub, or how far the slim snap's pegs
  *   stand out from the arm, mm (0: no latch)
+ * @property {boolean} [key] on a printed plate: a foot that drops into a pocket in the plate (false: the frame is built onto the plate)
  * @property {'side'|'up'|'down'} [tabDir] which way the finger tab sticks out: past the latch, or up or down the wall
  * @property {'hook'|'slim'} latchStyle hook: a springy finger at the tab's end hooks under a nub on the frame's side;
  *   slim: small pegs on both sides of the arm's tip snap into dips in two springy posts on the frame
@@ -44,7 +45,7 @@ import { labelShape, labelSolid, labelCenter } from './label.js';
  * @property {number} [maxHalf] the strap reaches no farther than this from the switch's center on either side, mm
  *   (so it stays clear of the next gang); otherwise it is as wide on the free side as on the hinge side
  * @property {'cover'|'plate'} mount cover: on a strap over the plate you have, on its screws;
- *   plate: straight on a printed plate, on 4 filament dowels, with no strap
+ *   plate: straight on a printed plate, keyed into a shallow pocket in it and glued, with no strap
  */
 
 /** @type {Record<'toggle'|'decora', LockOptions>} */
@@ -62,9 +63,8 @@ export const LOCK_DEFAULTS = {
 const GAP_K = 0.5; // between the arm's knuckle and the frame
 const GAP_END = 0.3; // between knuckles along the pin
 const KC = 1.24; // how far the arm knuckle's flat top reaches back from the pin
-const PAD_R = 2.6; // dowel pads at the frame's corners, plate mount
-const PAD_H = 3;
-const DOWEL_DEPTH = 2.5; // dowel hole depth in each pad
+const KEY = 0.6; // on a printed plate, the frame's foot drops this far into a pocket in the plate's face
+const POCKET_FIT = 0.15; // the pocket is this much bigger all round than the foot
 const PIN_R = 1.0; // printed hinge pins
 const PIN_L = 1.4; // how far each printed pin reaches into the frame's knuckle
 const SLOT_W = 1.7; // the slot it snaps down, a little narrower than the pin
@@ -148,8 +148,8 @@ export function lockLayout(o) {
   // the raised frame ramps up from the strap (or plate) at 45 degrees, except on the hinge side; on a crowded plate it
   // stays short enough to leave room for the hook beside it
   const ramp = Math.max(0, Math.min(3, o.armHeight - baseZ - 0.3, cap - Xo - (hk ? hk.extra : 0)));
-  // local footprint of the frame and hinge (and dowel pads on a printed plate)
-  const padOut = plate ? PAD_R : 0;
+  // local footprint of the frame and hinge
+  const padOut = 0;
   const local = [Math.min(axisX - RK - 0.2, -Xo - padOut), Math.min(-Yo - Math.max(padOut, ramp), yH - Lh / 2), Xo + Math.max(padOut, ramp), Math.max(Yo + Math.max(padOut, ramp), yH + Lh / 2)];
   if (!plate) {
     // the strap is as wide on the free side as on the hinge side, so the lock sits even on the switch
@@ -206,7 +206,7 @@ export function lockLayout(o) {
   // the arm's label area on its outer face, in world (gang) coordinates
   const armArea = rotBox([notchEnd + 0.25, band[0] + 0.25, xEnd - 0.25, band[1] - 0.25], turn); // 1/4 mm in from the edges and the hinge notches
   const openEnd = rot2(2 * axisX - xEnd, yH, turn); // where the arm's tip lands when open
-  const dowels = plate ? [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]].map(([x, y]) => rot2(x, y, turn)) : [];
+  const dowels = /** @type {number[][]} */ ([]);
   return { sw, turn, lw, lh, Xo, Yo, RK, ramp, axisX, notchEnd, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, tab, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
 }
 
@@ -215,7 +215,7 @@ export function lockLayout(o) {
  * @param {any} wasm
  * @param {LockOptions} o
  * @param {{ arm: LabelSpec | null, panel: LabelSpec | null }} labels
- * @returns {{ parts: Part[], notes: string[], layout: ReturnType<typeof lockLayout> }}
+ * @returns {{ parts: Part[], notes: string[], layout: ReturnType<typeof lockLayout>, pocket: number[][][], keepOut: number[][] }}
  */
 export function buildLock(wasm, o, labels) {
   const k = makeKit(wasm);
@@ -246,7 +246,6 @@ export function buildLock(wasm, o, labels) {
       frameParts.push(k.box([axisX - RK, y0, zc - 0.01], [axisX, y1, zc + RK])); // flat on top, like the arm
       frameParts.push(k.cylY(axisX, zc, y0, y1, RK));
     }
-    if (L.plate) for (const [px, py] of [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]]) frameParts.push(k.cyl(px, py, 0, Math.min(PAD_H, o.armHeight - 0.6), PAD_R));
     const slim = L.latch?.kind === 'slim' ? L.latch : null;
     const lt = L.latch?.kind === 'hook' ? L.latch : null;
     if (lt) {
@@ -276,7 +275,6 @@ export function buildLock(wasm, o, labels) {
         cuts.push(k.box([axisX - SLOT_W / 2, Math.min(ya, yb), zc], [axisX + SLOT_W / 2, Math.max(ya, yb), zc + RK + 1]));
       }
     } else cuts.push(k.teardropY(axisX, zc, yH - Lh / 2 - 1, yH + Lh / 2 + 1, o.pinBase / 2, 1));
-    if (L.plate) for (const [px, py] of [[-Xo, -Yo], [Xo, -Yo], [Xo, Yo], [-Xo, Yo]]) cuts.push(k.cyl(px, py, -1, DOWEL_DEPTH + 1, o.pinBase / 2));
     if (slim) for (const sy of [-1, 1]) {
       const yf = sy > 0 ? band[1] + slim.gap : band[0] - slim.gap;
       const yo = yf + sy * slim.pt; // the post's outer face
@@ -288,9 +286,20 @@ export function buildLock(wasm, o, labels) {
     }
     frame = k.cut(frame, cuts);
     frame = k.keep(frame.rotate([0, 0, turn]));
+    // on a printed plate: a foot the shape of the frame's bottom drops into a matching pocket in the plate's face
+    /** @type {number[][][]} */
+    let pocket = [];
+    if (L.plate && o.key !== false) {
+      const foot = k.keep(frame.slice(0.05));
+      frame = k.union([frame, k.keep(k.keep(foot.extrude(KEY + 0.05)).translate([0, 0, -KEY]))]);
+      const grown = k.keep(foot.offset(POCKET_FIT, 'Miter', 2));
+      pocket = grown.toPolygons().map((/** @type {any} */ ring) => ring.map((/** @type {any} */ p) => [p[0], p[1]]));
+    }
 
     // ---------- strap, in gang coordinates (over the plate you have)
     let base = frame;
+    /** @type {number[][]} [x0, y0, x1, y1, zFloor]: strap areas kept clear (a hook's pocket, a knuckle's channel), for joining straps */
+    const keepOut = [];
     if (!L.plate) {
       const S = L.strap;
       let strap = k.rboxTop(S[0], S[1], S[2], S[3], 0, o.strapT, 3, 0.6);
@@ -298,6 +307,7 @@ export function buildLock(wasm, o, labels) {
         // a pocket through the strap beside the ramp, so the hook's finger can hang down long enough to bend
         const P = rotBox([lt.edgeX - 0.01, yH - lt.fw / 2 - 0.5, lt.fx + lt.ft + 0.5, yH + lt.fw / 2 + 0.5], turn);
         strap = k.cut(strap, [k.box([P[0], P[1], -1], [P[2], P[3], o.strapT + 1])]);
+        keepOut.push([...P, -1]);
       }
       const win = rotBox([-L.lw / 2, -L.lh / 2, L.lw / 2, L.lh / 2], turn);
       const screwCuts = [k.box([win[0], win[1], -1], [win[2], win[3], o.strapT + 1])];
@@ -312,6 +322,7 @@ export function buildLock(wasm, o, labels) {
       if (floor < o.strapT) {
         const ch = rotBox([axisX - RK - 1, yH - ak - GAP_END + 0.05, axisX + SWEEP + GAP_K, yH + ak + GAP_END - 0.05], turn);
         screwCuts.push(k.box([ch[0], ch[1], floor], [ch[2], ch[3], o.strapT + 0.1]));
+        keepOut.push([...ch, floor]);
       }
       base = k.cut(k.union([strap, frame]), screwCuts);
       if (o.strapT - (SCREW.head - SCREW.hole) / 2 < 0.4) notes.push('The strap is thin for the screw heads; make it at least 2.2 mm.');
@@ -401,7 +412,7 @@ export function buildLock(wasm, o, labels) {
     const sw = o.kind === 'decora' ? 'Decora' : 'Toggle';
     /** @type {Part[]} */
     const parts = [];
-    const basePieces = [{ name: L.plate ? 'Lock frame' : 'Lock base', wall: toMesh(base), print: toMesh(base), filament: 1 }];
+    const basePieces = [{ name: L.plate ? 'Lock frame' : 'Lock base', wall: toMesh(base), print: toMesh(L.plate && o.key !== false ? k.keep(base.translate([0, 0, KEY])) : base), filament: 1 }];
     if (panelLabels.length) {
       const pl = k.union(panelLabels);
       basePieces.push({ name: 'Panel label', wall: toMesh(pl), print: toMesh(pl), filament: 2 });
@@ -412,7 +423,7 @@ export function buildLock(wasm, o, labels) {
     const [px, py] = rot2(axisX, 0, turn);
     const [dx, dy] = rot2(0, -1, turn); // turning about local -Y lifts the free end out from the wall
     parts.push({ name: `${sw} lock ${lidName.toLowerCase()}`, role: 'arm', pieces: armPieces, hinge: { point: [px, py, zc], dir: [dx, dy, 0], angleMax: 180 } });
-    return { parts, notes, layout: L };
+    return { parts, notes, layout: L, pocket, keepOut };
   } finally {
     k.free();
   }

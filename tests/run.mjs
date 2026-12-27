@@ -157,7 +157,7 @@ for (const c of combos) {
       assert(pb.max[0] - pb.min[0] < BED.x && pb.max[1] - pb.min[1] < BED.y, 'too big for the bed');
     }
     // the base sits on the plate face, nothing below it
-    assert(Math.abs(meshBounds(B).min[2]) < 0.01, 'base not on the plate');
+    assert(Math.abs(meshBounds(B).min[2] + (c.mount === 'plate' ? 0.6 : 0)) < 0.01, 'base not on the plate');
     // the arm clears the base shut and fully open
     assert(overlap(A, B) < 0.05, `arm hits the base when shut: ${overlap(A, B).toFixed(2)} mm3`);
     const h = /** @type {any} */ (arm.hinge);
@@ -210,7 +210,6 @@ for (const c of combos) {
       assert(ii.volume() < 0.01, 'the half lid covers the other half');
       S2.delete(); ii.delete(); probe.delete();
     }
-    if (c.mount === 'plate') assert(L.dowels.length === 4, 'no dowels');
     // the pin hole runs clear through both parts (filament pin)
     if (o.hingePin !== 'printed') {
     const pinR = 0.85;
@@ -359,33 +358,73 @@ await test('two toggle locks side by side open to 90 degrees without touching, w
     assert(!r.info.some((i) => i.kind === 'warn' || i.kind === 'caution'), `${h1}/${h2}: ${r.info.filter((i) => i.kind !== 'ok').map((i) => i.text).join(' | ')}`);
   }
 });
-await test('a lock on a printed plate sits on dowels, with matching holes in the plate', () => {
+await test('joined: the lock bases on a faceplate print as one piece, and the lids still clear it', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
-  s.gangs = [newGang('toggle')];
-  s.gangs[0].armText = '';
-  s.printPlate = true;
+  s.gangs = [newGang('toggle'), newGang('decora'), newGang('toggle'), newGang('decora'), newGang('toggle')];
+  s.gangs.forEach((g) => { g.armText = ''; });
+  s.joinBases = true;
   const r = buildAll(wasm, s);
-  const plate = /** @type {any} */ (r.parts.find((p) => p.role === 'plate'));
-  const frame = /** @type {any} */ (r.parts.find((p) => p.role === 'base'));
-  assert(frame.pieces[0].name === 'Lock frame', 'no strap-free frame');
-  const fb = meshBounds(frame.pieces[0].wall);
-  assert(fb.max[1] - fb.min[1] < 50, 'the frame should not reach the screws');
-  // the frame sits on the plate's face and doesn't run into it
-  const P = plate.pieces[0].wall;
-  const F = { positions: frame.pieces[0].wall.positions.map((v, j) => (j % 3 === 2 ? v + frame.offset[2] : v)), indices: frame.pieces[0].wall.indices };
-  assert(overlap(F, P) < 0.05, 'the frame runs into the plate');
-  // a dowel hole in the plate under each pad
-  const L = lockLayout({ ...LOCK_DEFAULTS.toggle, mount: 'plate' });
-  const M = solid(P);
-  for (const [x, y] of L.dowels) {
-    const probe = wasm.Manifold.cylinder(1.8, 0.8, 0.8, 16).translate([x, y, frame.offset[2] - 1.9]);
-    const i = M.intersect(probe);
-    assert(i.volume() < 0.01, 'no dowel hole in the plate');
-    i.delete(); probe.delete();
+  const joined = r.parts.filter((p) => /Lock bases/.test(p.name));
+  assert(joined.length === 1 && /gangs 1 to 4/.test(joined[0].name), joined.map((p) => p.name).join(', '));
+  assert(r.parts.filter((p) => p.role === 'base').length === 2, 'gang 5 is on the next faceplate and keeps its own base');
+  const J = /** @type {any} */ (joined[0]);
+  const B = solid(J.pieces[0].wall);
+  assert(B.status() === 'NoError' && B.genus() >= 0, 'not a closed solid');
+  // one connected piece
+  assert(B.decompose().length === 1, `${B.decompose().length} separate pieces`);
+  // each lid clears the joined bases shut and open to 90 degrees
+  const arms = r.parts.filter((p) => p.role === 'arm').slice(0, 4);
+  for (const a of arms) {
+    const A = { positions: a.pieces[0].wall.positions.map((v, j) => v + (j % 3 === 0 ? a.offset[0] : j % 3 === 1 ? a.offset[1] - J.offset[1] : 0)), indices: a.pieces[0].wall.indices };
+    assert(overlap(A, J.pieces[0].wall) < 0.05, `a lid hits the joined bases: ${overlap(A, J.pieces[0].wall).toFixed(2)}`);
   }
-  M.delete();
+  assert(layoutOnBed(r.out.filter((p) => /Lock bases/.test(p.name)), { bedX: BED.x, bedY: BED.y }).fits, 'joined bases do not fit the bed');
+  B.delete();
 });
-
+await test('one piece: the lock frames are built onto the printed plate, which prints face up', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [newGang('decora'), newGang('toggle')];
+  s.gangs.forEach((g) => { g.armText = ''; });
+  s.printPlate = true;
+  s.plate.frames = 'onePiece';
+  const r = buildAll(wasm, s);
+  assert(!r.parts.some((p) => p.role === 'base'), 'a separate frame is still there');
+  assert(r.parts.filter((p) => p.role === 'arm').length === 2, 'the lids should still be separate');
+  const plate = /** @type {any} */ (r.parts.find((p) => p.role === 'plate'));
+  const w = meshBounds(plate.pieces[0].wall), pr = meshBounds(plate.pieces[0].print);
+  assert(w.max[2] > s.plate.depth + 3, 'no frames on the face');
+  assert(Math.abs(pr.min[2]) < 0.01 && Math.abs(pr.max[2] - w.max[2]) < 0.01, 'the one-piece plate should print face up');
+  assert(solid(plate.pieces[0].wall).status() === 'NoError', 'not a closed solid');
+  assert(r.info.some((i) => /supports/.test(i.text)), 'no note about supports');
+});
+await test('a lock on a printed plate drops its foot into a matching pocket in the plate, with no ears', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  for (const kind of /** @type {const} */ (['toggle', 'decora'])) {
+    s.gangs = [newGang(kind)];
+    s.gangs[0].armText = '';
+    s.printPlate = true;
+    const r = buildAll(wasm, s);
+    const plate = /** @type {any} */ (r.parts.find((p) => p.role === 'plate'));
+    const frame = /** @type {any} */ (r.parts.find((p) => p.role === 'base'));
+    assert(frame.pieces[0].name === 'Lock frame', 'no strap-free frame');
+    const fb = meshBounds(frame.pieces[0].wall);
+    assert(Math.abs(fb.min[2] + 0.6) < 0.02, `the foot should reach 0.6 mm below the face: ${fb.min[2].toFixed(2)}`);
+    assert(Math.abs(meshBounds(frame.pieces[0].print).min[2]) < 0.01, 'the frame should sit on the bed');
+    // no ears: the frame is no wider than its lid's hinge and the frame itself
+    const L = lockLayout({ ...LOCK_DEFAULTS[kind], mount: 'plate', hinge: 'right', cover: kind === 'decora' ? 'bottom' : 'arm' });
+    assert(fb.max[1] <= L.Yo + L.ramp + 0.2 && fb.min[1] >= -L.Yo - L.ramp - 0.2, `the frame reaches past its wall: ${fb.min[1].toFixed(1)} to ${fb.max[1].toFixed(1)}`);
+    // the frame, foot and all, fits in the plate's pocket without running into it, and the pocket is there
+    const P = plate.pieces[0].wall;
+    const F = { positions: frame.pieces[0].wall.positions.map((v, j) => (j % 3 === 2 ? v + frame.offset[2] : j % 3 === 0 ? v + frame.offset[0] : v + frame.offset[1])), indices: frame.pieces[0].wall.indices };
+    assert(overlap(F, P) < 0.05, `the frame runs into the plate: ${overlap(F, P).toFixed(2)}`);
+    const M = solid(P);
+    const probe = wasm.Manifold.cube([0.6, 0.6, 0.4]).translate([frame.offset[0] + L.Xo - 1.5, -0.3, frame.offset[2] - 0.5]);
+    const i = M.intersect(probe);
+    assert(i.volume() < 0.01, 'no pocket under the frame wall');
+    i.delete(); probe.delete(); M.delete();
+    assert(r.info.some((x) => /pocket/.test(x.text)), 'no note about gluing it in');
+  }
+});
 await test('the letter height tops out at the arm, 1/4 mm in from each edge', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle')];

@@ -41,8 +41,12 @@ It runs entirely in your browser: nothing is uploaded.
   sizes are shared among gangs of the same kind (toggle with toggle, Decora with Decora).
 - **Back to the default, undo and redo:** every setting but the label wording has a ↺ button that puts it back to its
   default, and Undo and Redo (or Ctrl+Z and Ctrl+Y) step through your changes.
-- **On a printed plate:** when you print the wall plate too, the lock drops its strap. Its frame sits right on the
-  plate, held by 4 short pieces of 1.75 mm filament as dowels in matching holes (a drop of glue if you like).
+- **On a printed plate:** when you print the wall plate too, the lock drops its strap. By default its frame prints
+  on its own and its foot drops into a shallow pocket in the plate's face, which lines it up for gluing, so the plate
+  can still print face down. Or pick one piece: the frames are built onto the plate, which then prints face up and
+  needs supports under its face.
+- **Joined lock bases:** on the plate you have, the lock bases on each faceplate can be one piece, one strap on the
+  plate's screws covering 2, 3 or 4 switches, with each arm or lid still its own print.
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.
 - **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora, keystone or blank, in standard, midway or
   jumbo size, with a label for each gang. It prints face down, so the labels are the first layers on the bed.

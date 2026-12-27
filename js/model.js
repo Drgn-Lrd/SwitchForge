@@ -7,6 +7,7 @@ import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE, GANG } f
 import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from './plate.js';
 import { buildTags, TAG_DEFAULTS } from './tags.js';
+import { toMesh } from './geom.js';
 
 /**
  * @typedef {object} GangChoice
@@ -113,7 +114,9 @@ export const DEFAULT_SETTINGS = {
   gangs: [newGang('toggle')],
   plateSize: /** @type {'standard'|'midway'|'jumbo'} */ ('standard'),
   printPlate: false,
-  plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0 },
+  /** locks for the plate you have: join the lock bases on each faceplate into one piece */
+  joinBases: false,
+  plate: { depth: 5.5, face: 2.6, jackPanel: 1.8, jackFit: 0, frames: /** @type {'pocket'|'onePiece'} */ ('pocket') },
   /** neighbor pairs (like '1-2', gang numbers) whose clash checks are off: they go on different faceplates */
   ignoreClash: /** @type {string[]} */ ([]),
 };
@@ -175,6 +178,7 @@ export function lockOptions(s, g, inPlate = s.gangs.length) {
     strapT: L.strapT,
     panel: kind === 'toggle' && !s.printPlate ? g.panel : 'none',
     mount: s.printPlate ? 'plate' : 'cover',
+    key: s.plate?.frames !== 'onePiece',
   };
   return o;
 }
@@ -195,6 +199,9 @@ export function labelSpec(g, text) {
     align: { h: ls.alignH, v: ls.alignV },
   };
 }
+
+/** "gangs 1 to 3" or "gangs 1 and 2". @param {number} a @param {number} b */
+const gangSpan = (a, b) => (b === a + 1 ? `gangs ${a + 1} and ${b + 1}` : `gangs ${a + 1} to ${b + 1}`);
 
 /**
  * Do two neighbor locks get in each other's way when opened to 90 degrees?
@@ -249,7 +256,11 @@ export function buildAll(wasm, s, cache = new Map()) {
   const covered = [];
   /** @type {{ i: number, plate: number, box: number[], reach: number[], hinge: string, reachMm: number, tabDir: string, x: number, base: any, arm: any, axis: any }[]} */
   /** @type {number[][][]} */
-  const dowels = s.gangs.map(() => []);
+  const pockets = s.gangs.map(() => /** @type {number[][][]} */ ([]));
+  /** @type {{ positions: number[], indices: ArrayLike<number> }[]} lock frames built onto a printed plate */
+  const builtOn = [];
+  /** @type {({ strap: number[], keepOut: number[][], strapT: number, part: number, out: number } | null)[]} each lock's base, for joining */
+  const bases = s.gangs.map(() => null);
   const strapBoxes = [];
   /** @type {number[][]} heights each gang's labels have room for, for its letter height slider */
   const rooms = s.gangs.map(() => /** @type {number[]} */ ([]));
@@ -289,9 +300,17 @@ export function buildAll(wasm, s, cache = new Map()) {
     const armPart = res.parts.find((q) => q.role === 'arm'), basePart = res.parts.find((q) => q.role === 'base');
     strapBoxes.push({ i, plate: lay.gangs[i].plate, box: [xs[i] + L.strap[0], L.strap[1], xs[i] + L.strap[2], L.strap[3]], reach: [xs[i] + L.reachBox[0], L.reachBox[1], xs[i] + L.reachBox[2], L.reachBox[3]],
       hinge: o.hinge, reachMm: o.reach, tabDir: o.tabDir ?? 'side', x: xs[i], base: basePart?.pieces[0].wall, arm: armPart?.pieces[0].wall, axis: armPart?.hinge });
-    dowels[i] = L.dowels.map(([x, y]) => [xs[i] + x, y]);
+    pockets[i] = res.pocket.map((ring) => ring.map(([x, y]) => [xs[i] + x, ys[i] + y]));
     const label = n > 1 ? ` (gang ${i + 1})` : '';
+    const onePiece = s.printPlate && s.plate.frames === 'onePiece';
     for (const p of res.parts) {
+      if (onePiece && p.role === 'base') {
+        // built onto the plate: one piece
+        const w = p.pieces[0].wall;
+        builtOn.push({ positions: Array.from(w.positions, (v, j) => v + (j % 3 === 0 ? xs[i] : j % 3 === 1 ? ys[i] : depth)), indices: w.indices });
+        continue;
+      }
+      if (p.role === 'base' && !s.printPlate) bases[i] = { strap: L.strap, keepOut: res.keepOut, strapT: o.strapT, part: parts.length, out: out.length };
       parts.push({ ...p, offset: [xs[i], ys[i], depth] });
       out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
     }
@@ -301,10 +320,64 @@ export function buildAll(wasm, s, cache = new Map()) {
       ? `The ${lid.slice(lid.indexOf(' ') + 1)}'s printed hinge pins snap down the slots in the frame's knuckles, once, and then it turns.`
       : `The hinge pin is a ${pinLength(o)} mm piece of 1.75 mm filament.`;
     info.push({ text: L.plate
-      ? `${tag(i)}${SWITCHES[g.kind].name} lock: a frame that sits on the printed plate and ${lid}. ${pinText} 4 pieces of 1.75 mm filament, 4 mm each, are dowels that hold the frame to the plate (add a drop of glue if you like).`
+      ? (s.plate.frames === 'onePiece'
+        ? `${tag(i)}${SWITCHES[g.kind].name} lock: its frame is part of the printed plate, and ${lid} prints on its own. ${pinText}`
+        : `${tag(i)}${SWITCHES[g.kind].name} lock: a frame and ${lid}. ${pinText} The frame's foot drops into a shallow pocket in the printed plate, which lines it up; glue it in.`)
       : `${tag(i)}${SWITCHES[g.kind].name} lock: a base and ${lid}. ${pinText}`, kind: 'ok' });
 
   });
+  // locks for the plate you have: one strap for each faceplate's run of side-by-side locks, if asked
+  if (s.joinBases && !s.printPlate) {
+    /** @type {Set<number>} */
+    const drop = new Set();
+    for (let start = 0; start < n; start++) {
+      if (!bases[start] || (start > 0 && bases[start - 1] && lay.gangs[start - 1].plate === lay.gangs[start].plate)) continue;
+      let end = start;
+      while (end + 1 < n && bases[end + 1] && lay.gangs[end + 1].plate === lay.gangs[start].plate) end++;
+      if (end === start) continue;
+      /** @type {any[]} */
+      const made = [];
+      const keep = (/** @type {any} */ m) => { made.push(m); return m; };
+      const M = (/** @type {any} */ mesh, /** @type {number} */ x) => keep(keep(new wasm.Manifold(new wasm.Mesh({ numProp: 3, vertProperties: new Float32Array(mesh.positions), triVerts: new Uint32Array(mesh.indices) }))).translate([x, 0, 0]));
+      try {
+        const bodies = [], labels = [];
+        for (let i = start; i <= end; i++) {
+          const b = /** @type {any} */ (bases[i]);
+          bodies.push(M(parts[b.part].pieces[0].wall, xs[i]));
+          for (const q of parts[b.part].pieces.slice(1)) labels.push(M(q.wall, xs[i]));
+          drop.add(b.part);
+          if (i < end) {
+            // fill the gap between this strap and the next, clear of a hook's pocket or a knuckle's channel
+            const c = /** @type {any} */ (bases[i + 1]);
+            const x0 = xs[i] + b.strap[2] - 2.5, x1 = xs[i + 1] + c.strap[0] + 2.5;
+            const y0 = Math.max(b.strap[1], c.strap[1]), y1 = Math.min(b.strap[3], c.strap[3]);
+            let fill = keep(wasm.Manifold.cube([x1 - x0, y1 - y0, Math.min(b.strapT, c.strapT)]).translate([x0, y0, 0]));
+            for (const [j, q] of /** @type {[number, any][]} */ ([[i, b], [i + 1, c]])) for (const ko of q.keepOut) {
+              const cut = keep(wasm.Manifold.cube([ko[2] - ko[0], ko[3] - ko[1], 10]).translate([xs[j] + ko[0], ko[1], ko[4]]));
+              fill = keep(fill.subtract(cut));
+            }
+            bodies.push(fill);
+          }
+        }
+        const body = keep(wasm.Manifold.union(bodies));
+        const label = gangSpan(start, end);
+        /** @type {any[]} */
+        const pieces = [{ name: 'Lock bases', wall: toMesh(body), print: toMesh(body), filament: 1 }];
+        if (labels.length) { const lb = keep(wasm.Manifold.union(labels)); pieces.push({ name: 'Panel label', wall: toMesh(lb), print: toMesh(lb), filament: 2 }); }
+        parts.push({ name: `Lock bases, ${label}`, role: 'base', pieces, hinge: null, offset: [0, ys[start], depth] });
+        out.push({ name: `Lock bases (${label})`, pieces: pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
+        info.push({ text: `The lock bases on ${label} are one piece, on the plate's screws. Each ${s.gangs[start].kind === 'decora' ? 'lid' : 'arm'} still prints on its own.`, kind: 'ok' });
+      } finally {
+        for (const m of made) { try { m.delete(); } catch { /* gone */ } }
+      }
+    }
+    if (drop.size) {
+      const outDrop = new Set([...drop].map((pi) => /** @type {any} */ (bases.find((b) => b && b.part === pi)).out));
+      const keptParts = parts.filter((_, j) => !drop.has(j)), keptOut = out.filter((_, j) => !outDrop.has(j));
+      parts.length = 0; parts.push(...keptParts);
+      out.length = 0; out.push(...keptOut);
+    }
+  }
   // neighbors on the same plate: locks that run into each other closed (red), a lid that can't open to 90 degrees
   // past its neighbor (red), and two that can each open but not both at once (yellow). Past 90 degrees doesn't matter.
   const ignored = new Set(s.ignoreClash ?? []);
@@ -346,11 +419,11 @@ export function buildAll(wasm, s, cache = new Map()) {
   }
   /** @type {import('./viewer.js').ViewPart[]} the plates you have, for the preview */
   const stockPlates = [];
-  const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit };
+  const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit, faceUp: builtOn.length > 0, frames: builtOn };
   if (s.printPlate) {
     const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '')
       : g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? '' : g.plateText);
-    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(g, plateText(g)), labelPos: g.platePos, covered: covered[i], dowels: dowels[i], dowelD: g.lockSet?.pinBase ?? 1.95, ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(g, t)) : [],
+    const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(g, plateText(g)), labelPos: g.platePos, covered: covered[i], pocket: pockets[i], ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(g, t)) : [],
       aboveBelow: g.kind === 'keystone' && g.portLabelStyle === 'aboveBelow' ? [labelSpec(g, g.tagTop), labelSpec(g, g.tagBottom)] : undefined }));
     gangs.forEach((g, i) => {
       const used = g.label?.text.trim() || g.aboveBelow?.some((a) => a?.text.trim());
@@ -362,7 +435,7 @@ export function buildAll(wasm, s, cache = new Map()) {
     for (const note of res.notes) info.push({ text: note, kind: 'warn' });
     parts.push({ ...res.part, offset: [0, 0, 0] });
     out.push({ name: res.part.name, pieces: res.part.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
-    info.push({ text: `Wall plate: ${n}-gang ${s.plateSize}, ${P.w.toFixed(1)} × ${P.h.toFixed(1)} mm, for the usual plate screws. It prints face down.`, kind: 'ok' });
+    info.push({ text: `Wall plate: ${n}-gang ${s.plateSize}, ${P.w.toFixed(1)} × ${P.h.toFixed(1)} mm, for the usual plate screws. ${builtOn.length ? 'With the lock frames built on, it prints face up, so the face spans the hollow back: turn on supports in your slicer, under the face only.' : 'It prints face down.'}`, kind: 'ok' });
     if (s.gangs.some((g) => g.kind === 'keystone')) info.push({ text: `Keystone openings are ${(KEYSTONE.w + s.plate.jackFit).toFixed(1)} × ${(KEYSTONE.h + s.plate.jackFit).toFixed(1)} mm, the size keystone jacks are made for, and the plate is ${s.plate.jackPanel.toFixed(1)} mm thick around them for the jack's clips. Keystone and blank gangs use box-mount screws, 3-9/32 in (83.3 mm) apart.`, kind: 'ok' });
   } else {
     const keys = new Set();

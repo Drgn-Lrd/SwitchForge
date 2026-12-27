@@ -46,6 +46,7 @@
           </label>
         </div>
         <label class="check"><input id="print-plate" type="checkbox"> Print a new wall plate, with labels on it</label>
+        <label class="check" id="join-row" hidden><input id="join-bases" type="checkbox"> Join the lock bases on each faceplate into one piece</label>
         <p class="small mk-muted" id="plate-limit" hidden>A printed plate goes up to 4 gangs. Locks and tags for the plate you have go up to 12.</p>
         <p class="small mk-muted">Lock covers go over the plate you have, on its two screws. A printed plate replaces it and prints face down, so its labels come out flat and sharp.</p>
       </div>
@@ -93,6 +94,13 @@
     <details class="sec" id="plate-settings">
       <summary><h2>Printed plate</h2></summary>
       <div class="form">
+        <label>Lock frames
+          <select id="plate-frames" class="mk-input">
+            <option value="pocket">Separate, glued into pockets (plate prints face down)</option>
+            <option value="onePiece">One piece with the plate (prints face up, needs supports)</option>
+          </select>
+        </label>
+        <p class="small mk-muted">Face down gives the sharpest labels. One piece needs no glue, but the plate's hollow back needs supports under the face, and the labels print on the top layers.</p>
         <label>Depth off the wall <output id="o-p-depth"></output><input id="p-depth" type="range" min="4" max="8" step="0.5" value="5.5"></label>
         <label>Face thickness <output id="o-p-face"></output><input id="p-face" type="range" min="2" max="3.6" step="0.2" value="2.6"></label>
         <label>Thickness at keystone jacks <output id="o-p-jack"></output><input id="p-jack" type="range" min="1.4" max="2.6" step="0.1" value="1.8"></label>
@@ -118,7 +126,7 @@
 
 <footer class="foot small mk-muted">
   <span>SwitchForge by Drgn_Lrd. Runs in your browser; nothing is uploaded. Icons by Lucide; emoji from Noto Emoji.</span>
-  <span data-site-version data-name="SwitchForge" data-version="0.14.0" data-updated="2026-12-27T01:47:00Z"></span>
+  <span data-site-version data-name="SwitchForge" data-version="0.15.0" data-updated="2026-12-27T02:07:00Z"></span>
   <span id="status"></span>
 </footer>
 <script type="module" src="js/app.js"></script>
