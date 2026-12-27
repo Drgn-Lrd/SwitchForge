@@ -245,7 +245,7 @@ function selectField(label, opts, value, set) {
   return wrap;
 }
 // ---------- gang settings: each gang has its own, kept the same across gangs unless unticked
-const LOCK_KINDS = ['toggle', 'decora'];
+const LOCK_KINDS = ['toggle', 'decora', 'dcombo'];
 /** @typedef {import('./model.js').GangChoice} Gang */
 /**
  * @typedef {object} FieldSpec
@@ -267,6 +267,7 @@ const FIELDS = {
   windowW: F('lock', 'windowW', 'kind'), windowH: F('lock', 'windowH', 'kind'), coverFrac: F('lock', 'coverFrac', 'kind'),
   ports: F('gang', 'ports', 'kind'), tags: F('gang', 'tags', 'kind'), tagHold: F('gang', 'tagHold', 'kind'),
   portLabelStyle: F('gang', 'portLabelStyle', 'kind'), portSide: F('gang', 'portSide', 'kind'),
+  holds: F('gang', 'holds', 'all', false), swivelH: F('lock', 'swivelH', 'all', false),
 };
 const lockish = (/** @type {Gang} */ h) => LOCK_KINDS.includes(h.kind) && h.lock;
 /** Does this setting apply to gang h (for a kind-wide setting, to gangs of kind K)? */
@@ -338,7 +339,7 @@ function gangBind(g, f) {
     set: (v) => applyField(g, f, v),
     link: others ? {
       checked: synced(g, f),
-      title: f.scope === 'kind' ? `Keep this the same as the other ${g.kind === 'decora' ? 'Decora' : g.kind} gangs, through Shared settings` : 'Keep this the same as the other gangs, through Shared settings',
+      title: f.scope === 'kind' ? `Keep this the same as the other ${g.kind === 'decora' ? 'Decora' : g.kind === 'dcombo' ? 'Decora combo' : g.kind} gangs, through Shared settings` : 'Keep this the same as the other gangs, through Shared settings',
       toggle: (on) => {
         g.unsync = g.unsync.filter((k) => k !== syncKey(f));
         if (on) { const src = group(f, g.kind).find((h) => h !== g); if (src) fieldSet(g, f, fieldGet(src, f)); }
@@ -550,6 +551,13 @@ function toggleSizes(d, bind, cover) {
   d.append(bSlider(bind(FIELDS.windowW), 'Window width', 12, 24, 0.5, mm));
   d.append(bSlider(bind(FIELDS.windowH), 'Window height', 24, 40, 0.5, mm));
 }
+/** A turn lock's choices. @param {HTMLElement} card @param {(f: FieldSpec) => Binding} bind @param {Gang} g */
+function swivelFields(card, bind, g) {
+  card.append(bSelect(bind(FIELDS.holds), 'Keeps the switch', [['up', 'On (up)'], ['down', 'Off (down)']]));
+  card.append(note(g.kind === 'combo'
+    ? 'It swivels on the middle screw. Turned in, its block stands in the switch’s path; turn it aside to flip the switch.'
+    : `It swivels on the ${g.holds === 'down' ? 'top' : 'bottom'} screw. Turned in, its block stands in the lever’s path; turn it aside to flip the switch.`));
+}
 /** Decora lid sizes. @param {HTMLElement} d @param {(f: FieldSpec) => Binding} bind @param {boolean} half */
 function decoraSizes(d, bind, half) {
   d.append(bSlider(bind(FIELDS.armHeight), 'Lid height above the plate', 4, 14, 0.5, mm));
@@ -560,13 +568,14 @@ function decoraSizes(d, bind, half) {
 }
 const COVERS = /** @type {Record<string, [string, string][]>} */ ({
   decora: [['bottom', 'Lid over the bottom half'], ['top', 'Lid over the top half'], ['full', 'Lid over the whole rocker']],
-  toggle: [['arm', 'An arm across the middle'], ['full', 'A lid over the whole toggle']],
+  dcombo: [['top', 'Lid over the rocker, outlet left open']],
+  toggle: [['arm', 'An arm across the middle'], ['full', 'A lid over the whole toggle'], ['swivel', 'A turn lock on one screw, that swivels aside']],
 });
 const PORTS = /** @type {[string, string][]} */ ([['1', '1'], ['2', '2'], ['3', '3'], ['4', '4 (two columns)'], ['6', '6 (two columns)']]);
 
 /** The gang whose card shows (-1: all of them). */
 let focusGang = 0;
-const KIND_NAMES = /** @type {Record<string, string>} */ ({ toggle: 'Toggle', decora: 'Decora', keystone: 'Keystone', blank: 'Blank', duplex: 'Duplex outlet', single: 'Single outlet', combo: 'Switch and outlet' });
+const KIND_NAMES = /** @type {Record<string, string>} */ ({ toggle: 'Toggle', decora: 'Decora', dcombo: 'Decora combo', keystone: 'Keystone', blank: 'Blank', duplex: 'Duplex outlet', single: 'Single outlet', combo: 'Switch and outlet' });
 const OUTLETS = ['duplex', 'single', 'combo'];
 /** One line about a gang for the menu. @param {Gang} g */
 function gangSummary(g) {
@@ -638,8 +647,8 @@ function renderGangs() {
     head.className = 'item-head';
     head.textContent = `Gang ${i + 1}`;
     card.append(head);
-    card.append(selectField('In this gang', [['toggle', 'Toggle switch'], ['decora', 'Decora rocker switch'], ['duplex', 'Duplex outlet'], ['single', 'Single outlet (one round receptacle)'], ['combo', 'Switch and outlet combo (duplex style)'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank']], g.kind, (v) => {
-      const kind = /** @type {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} */ (v);
+    card.append(selectField('In this gang', [['toggle', 'Toggle switch'], ['decora', 'Decora rocker switch'], ['duplex', 'Duplex outlet'], ['single', 'Single outlet (one round receptacle)'], ['combo', 'Switch and outlet combo (duplex style)'], ['dcombo', 'Switch and outlet combo (Decora style)'], ['keystone', 'Keystone ports (network, coax, HDMI)'], ['blank', 'Blank']], g.kind, (v) => {
+      const kind = /** @type {'toggle'|'decora'|'dcombo'|'blank'|'keystone'|'duplex'|'single'|'combo'} */ (v);
       if (kind === g.kind) return;
       if (g.armText === newGang(g.kind).armText) g.armText = newGang(kind).armText;
       g.lockSet = defaultLockSet(kind);
@@ -684,6 +693,21 @@ function renderGangs() {
         }
         if (g.kind === 'combo') card.append(note('A combo device (a switch and an outlet on one duplex-style device, like Leviton 5225) fits the same plate as a duplex outlet.'));
       }
+      if (g.kind === 'combo') {
+        const lock = document.createElement('label');
+        lock.className = 'check';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = g.lock;
+        cb.onchange = () => { g.lock = cb.checked; renderGangs(); schedule(); };
+        lock.append(cb, ' Turn lock on the switch');
+        card.append(lock);
+        if (g.lock) {
+          swivelFields(card, bind, g);
+          card.append(textField('Label on the turn lock', g.armText, (v) => { g.armText = v; }, 'Disposal {zap}', LABEL_PICKS));
+          card.append(bSlider(bind(FIELDS.swivelH), 'Block height above the plate', 4, 12, 0.5, mm));
+        }
+      }
     }
     if (LOCK_KINDS.includes(g.kind)) {
       const lock = document.createElement('label');
@@ -698,8 +722,16 @@ function renderGangs() {
         if (!COVERS[g.kind].some(([v]) => v === g.cover)) g.cover = /** @type {any} */ (COVERS[g.kind][0][0]);
         card.append(bSelect(bind(FIELDS.cover), 'Covers', COVERS[g.kind]));
         if (g.kind === 'decora' && g.cover !== 'full') card.append(note('Cover the half that sticks out when the switch is set the way you want to keep it. Pressing that half is what would flip it.'));
-        card.append(bSelect(bind(FIELDS.hinge), 'Hinge', [['right', 'Hinge on the right'], ['left', 'Hinge on the left']]));
-        const bar = g.kind === 'decora' || g.cover === 'full' ? 'lid' : 'arm';
+        if (g.kind === 'dcombo') card.append(note('The lid covers the small rocker at the top and leaves the outlet under it open. Set how much it covers under Lock sizes.'));
+        const swivel = g.cover === 'swivel';
+        if (swivel) swivelFields(card, bind, g);
+        else {
+          if (g.cover !== 'full' && (g.hinge === 'top' || g.hinge === 'bottom')) g.hinge = 'right';
+          card.append(bSelect(bind(FIELDS.hinge), 'Hinge', g.cover === 'full'
+            ? [['right', 'Hinge on the right'], ['left', 'Hinge on the left'], ['top', 'Hinge at the top (flips up)'], ['bottom', 'Hinge at the bottom (flips down)']]
+            : [['right', 'Hinge on the right'], ['left', 'Hinge on the left']]));
+        }
+        const bar = swivel ? 'turn lock' : g.kind !== 'toggle' || g.cover === 'full' ? 'lid' : 'arm';
         if (S.printPlate) {
           card.append(bSelect(bind(FIELDS.labelOn), 'Label goes', [['lock', `On the lock’s ${bar}`], ['plate', 'On the plate']]));
           card.append(textField('Label', g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
@@ -707,7 +739,7 @@ function renderGangs() {
         } else {
           card.append(textField(`Label on the ${bar}`, g.armText, (v) => { g.armText = v; }, 'Ring {cctv}', LABEL_PICKS));
         }
-        if (g.kind === 'toggle' && !S.printPlate) {
+        if (g.kind === 'toggle' && !S.printPlate && !swivel) {
           card.append(bSelect(bind(FIELDS.panel), 'Label panel on the strap', [['none', 'None'], ['below', 'Below the switch'], ['above', 'Above the switch'], ['both', 'Above and below']]));
           if (g.panel !== 'none') card.append(textField('Panel label', g.panelText, (v) => { g.panelText = v; }, 'Same as the arm', LABEL_PICKS));
         }
@@ -723,9 +755,15 @@ function renderGangs() {
     card.append(style);
     if (lockish(g)) {
       const d = fold(`${i}-lock`, 'Lock sizes, latch, hinge and strap');
-      if (g.kind === 'toggle') toggleSizes(d, bind, g.cover === 'full' ? 'full' : 'arm');
-      else decoraSizes(d, bind, g.cover !== 'full');
-      latchFields(d, bind, g.lockSet, g.kind === 'decora' || g.cover === 'full');
+      if (g.cover === 'swivel') {
+        d.querySelector('summary').textContent = 'Turn lock size';
+        d.append(bSlider(bind(FIELDS.swivelH), 'Block height above the plate', 4, 12, 0.5, mm));
+        d.append(note('The block stands in the lever’s path near the plate. Taller is easier to grab.'));
+      } else {
+        if (g.kind === 'toggle') toggleSizes(d, bind, g.cover === 'full' ? 'full' : 'arm');
+        else decoraSizes(d, bind, g.cover !== 'full');
+        latchFields(d, bind, g.lockSet, g.kind !== 'toggle' || g.cover === 'full');
+      }
       card.append(d);
     }
     list.append(card);
@@ -756,11 +794,11 @@ function renderShared() {
     latchFields(d, all, first.lockSet, false);
     box.append(d);
   }
-  for (const K of ['toggle', 'decora']) {
+  for (const K of ['toggle', 'decora', 'dcombo']) {
     const ks = locks.filter((h) => h.kind === K);
     if (!ks.length) continue;
     const k = (/** @type {FieldSpec} */ f) => sharedBind(f, K);
-    const d = fold(`shared-${K}`, K === 'toggle' ? 'Toggle locks' : 'Decora locks');
+    const d = fold(`shared-${K}`, K === 'toggle' ? 'Toggle locks' : K === 'decora' ? 'Decora locks' : 'Decora combo locks');
     d.append(bSelect(k(FIELDS.cover), 'Covers', COVERS[K]));
     if (K === 'toggle') {
       const covers = new Set(ks.map((h) => (h.cover === 'full' ? 'full' : 'arm')));

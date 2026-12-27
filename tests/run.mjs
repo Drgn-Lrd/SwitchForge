@@ -12,6 +12,7 @@ import { loadModel } from '../../mesh-kit/v0.7.1/src/model-loader.js';
 import { configureLabels, loadFonts, labelShape, splitRuns, traceAlpha } from '../js/label.js';
 import { loadAllIcons, searchIcons, getIcon } from '../js/icons.js';
 import { buildLock, lockLayout, LOCK_DEFAULTS } from '../js/lock.js';
+import { buildSwivel, SWIVEL_DEFAULTS } from '../js/swivel.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox, portLabelBoxes } from '../js/plate.js';
 import { DEFAULT_SETTINGS, newGang, buildAll, BED, lockOptions } from '../js/model.js';
 import { layoutOnBed, write3mf, splitBeds } from '../js/export3mf.js';
@@ -640,6 +641,63 @@ await test('outlets without a printed plate get no lock and a note that labels n
   assert(r.info.some((i) => /printed plate/.test(i.text) && /Duplex/.test(i.text)), 'no note');
   assert(!r.parts.some((p) => /gang 2/i.test(p.name)), r.parts.map((p) => p.name).join(', '));
   assert(r.stockPlates.length === 1, 'the stock plate should show');
+});
+
+console.log('Top hinges and turn locks');
+for (const kind of /** @type {const} */ (['toggle', 'decora'])) for (const hinge of /** @type {const} */ (['top', 'bottom'])) {
+  await test(`${kind} full lid hinged at the ${hinge}: flips ${hinge === 'top' ? 'up' : 'down'} on a level pin, within the plate`, () => {
+    const o = { ...LOCK_DEFAULTS[kind], cover: /** @type {const} */ ('full'), hinge, armHeight: kind === 'toggle' ? 12 : 7, latchStyle: /** @type {const} */ ('slim'), hingePin: /** @type {const} */ ('printed') };
+    const r = buildLock(wasm, o, { arm: null, panel: null });
+    assert(!r.notes.length, r.notes.join(' '));
+    const lid = r.parts.find((p) => p.role === 'arm');
+    const h = /** @type {any} */ (lid).hinge;
+    assert(Math.abs(Math.abs(h.dir[0]) - 1) < 1e-6 && Math.abs(h.dir[1]) < 1e-6, `pin runs ${h.dir}`);
+    const wh = kind === 'toggle' ? LOCK_DEFAULTS.toggle.windowH : LOCK_DEFAULTS.decora.windowH;
+    assert(hinge === 'top' ? h.point[1] > wh / 2 : h.point[1] < -wh / 2, `pin at y ${h.point[1].toFixed(1)}`);
+    const S = r.layout.strap;
+    assert(S[3] - S[1] < 114.3 - 2 && S[2] - S[0] < 46, `strap ${S.map((v) => v.toFixed(1))}`);
+    for (const p of r.parts) assert(solid(p.pieces[0].wall).status() === 'NoError', `${p.name} is not a closed solid`);
+    // turning the lid open about its pin lifts its far end out from the wall
+    const tipY = hinge === 'top' ? S[1] + 5 : S[3] - 5;
+    assert(Math.sign(h.point[1] - tipY) === (hinge === 'top' ? 1 : -1), 'lid reaches the wrong way');
+  });
+}
+await test('lockOptions keeps a top hinge only on a full lid', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  const g = Object.assign(newGang('toggle'), { hinge: 'top' });
+  assert(lockOptions(s, g).hinge === 'right', 'an arm should fall back to a side hinge');
+  g.cover = 'full';
+  assert(lockOptions(s, g).hinge === 'top', 'a full lid keeps its top hinge');
+});
+for (const kind of /** @type {const} */ (['toggle', 'combo'])) for (const holds of /** @type {const} */ (['up', 'down'])) {
+  await test(`${kind} turn lock holding the switch ${holds}: its block stands in the lever's path, clear of where it is now`, () => {
+    const r = buildSwivel(wasm, { ...SWIVEL_DEFAULTS, kind, holds }, null);
+    const L = r.layout;
+    const m = solid(r.parts[0].pieces[0].wall);
+    assert(m.status() === 'NoError', 'not a closed solid');
+    const ly = L.leverY;
+    // where the lever is when set the way it's held, and where it would swing to
+    const zone = (/** @type {number} */ s) => wasm.Manifold.cube([3, 6, 3]).translate([-1.5, s > 0 ? ly + 1.5 : ly - 7.5, 0.5]);
+    const keep = holds === 'up' ? 1 : -1;
+    assert(m.intersect(zone(keep)).volume() < 0.01, 'the lock sits where the lever is');
+    assert(m.intersect(zone(-keep)).volume() > 20, 'the lock does not block the lever');
+    // the screw goes through it, where the plate's screw is
+    const sy = L.screwY;
+    assert(screwYs(kind).some((y) => Math.abs(y - sy) < 0.01), `no plate screw at ${sy}`);
+    assert(m.intersect(wasm.Manifold.cylinder(10, 1.6, 1.6, 16).translate([0, sy, -2])).volume() < 0.01, 'no screw hole');
+    assert(r.parts[0].hinge?.dir[2] === 1, 'it should turn about the screw');
+    m.delete();
+  });
+}
+await test('a toggle turn lock, a combo turn lock and a Decora combo lid build together, with no clash notes', () => {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  s.gangs = [Object.assign(newGang('toggle'), { cover: 'swivel' }), Object.assign(newGang('combo'), { lock: true }), newGang('dcombo')];
+  const r = buildAll(wasm, s);
+  assert(!r.info.some((i) => i.kind === 'warn' || i.kind === 'caution'), r.info.map((i) => i.text).join(' | '));
+  assert(r.parts.filter((p) => /turn lock/.test(p.name)).length === 2, r.parts.map((p) => p.name).join(', '));
+  assert(r.parts.some((p) => /Decora lock lid/.test(p.name)), 'no Decora combo lid');
+  const o = lockOptions(s, s.gangs[2]);
+  assert(o.kind === 'decora' && o.cover === 'top', 'the Decora combo lid should cover the top');
 });
 console.log('3MF');
 await test('saves and reads back with each label on filament 2', async () => {

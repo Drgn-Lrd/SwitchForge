@@ -18,7 +18,7 @@ import { labelShape, labelSolid, labelCenter } from './label.js';
 /**
  * @typedef {object} LockOptions
  * @property {'toggle'|'decora'} kind
- * @property {'left'|'right'} hinge which side the hinge is on
+ * @property {'left'|'right'|'top'|'bottom'} hinge which side the hinge is on (top and bottom: full lids only)
  * @property {'arm'|'full'|'top'|'bottom'} cover toggle: an arm across the middle or a lid over it all;
  *   Decora: a lid over the top or bottom half of the rocker (the half that sticks out), or over it all
  * @property {number} coverFrac how much of the rocker a half lid covers, 0.25 to 0.6
@@ -100,11 +100,14 @@ const SLOT_W = 1.7; // the slot it snaps down, a little narrower than the pin
  */
 export function lockLayout(o) {
   const sw = SWITCHES[o.kind];
-  const turn = o.hinge === 'right' ? 180 : 0;
+  // a hinge at the top or bottom flips a full lid up or down; the local frame turns a quarter so its -X side is there
+  const vertical = o.hinge === 'top' || o.hinge === 'bottom';
+  if (vertical) o = { ...o, cover: 'full', tabDir: 'side' };
+  const turn = o.hinge === 'right' ? 180 : o.hinge === 'top' ? 270 : o.hinge === 'bottom' ? 90 : 0;
   const plate = o.mount === 'plate';
   const baseZ = plate ? 0 : o.strapT;
   // local frame: the hinge is on the -X side
-  const lw = o.windowW, lh = o.windowH;
+  const lw = vertical ? o.windowH : o.windowW, lh = vertical ? o.windowW : o.windowH;
   const Xo = lw / 2 + o.wall, Yo = lh / 2 + o.wall;
   const RK = Math.min(2.6, Math.max(2.2, o.armT - 0.7)); // knuckle radius: smaller on a thin, low arm
   // the hinge sits in over the frame's wall on that side, just clear of the opening, so the lock stays narrow there
@@ -144,7 +147,7 @@ export function lockLayout(o) {
     const ft = Math.min(1.8, Math.max(ftMin, (0.025 * Lf * Lf) / (1.5 * g)));
     hk = { kind: 'hook', g, shallow: g < o.latch - 0.01, nubP, zNb, ft, fw: Math.min(bandH - 2, 14), hookTop, hookP, hookBot, Lf, extra: nubP + 0.15 + ft };
   }
-  const cap = o.maxHalf ?? Infinity; // farthest the strap's free edge may go
+  const cap = vertical ? Infinity : o.maxHalf ?? Infinity; // farthest the strap's free edge may go (across the gang)
   // the raised frame ramps up from the strap (or plate) at 45 degrees, except on the hinge side; on a crowded plate it
   // stays short enough to leave room for the hook beside it
   const ramp = Math.max(0, Math.min(3, o.armHeight - baseZ - 0.3, cap - Xo - (hk ? hk.extra : 0)));
@@ -207,7 +210,7 @@ export function lockLayout(o) {
   const armArea = rotBox([notchEnd + 0.25, band[0] + 0.25, xEnd - 0.25, band[1] - 0.25], turn); // 1/4 mm in from the edges and the hinge notches
   const openEnd = rot2(2 * axisX - xEnd, yH, turn); // where the arm's tip lands when open
   const dowels = /** @type {number[][]} */ ([]);
-  return { sw, turn, lw, lh, Xo, Yo, RK, ramp, axisX, notchEnd, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, tab, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
+  return { o, vertical, sw, turn, lw, lh, Xo, Yo, RK, ramp, axisX, notchEnd, armTop, zc, band, bandH, yH, kb, Lh, ak, xEnd, tab, latch, strap, reachBox, panels, armArea, openEnd, screwY: half, baseZ, dowels, plate };
 }
 
 /**
@@ -220,6 +223,7 @@ export function lockLayout(o) {
 export function buildLock(wasm, o, labels) {
   const k = makeKit(wasm);
   const L = lockLayout(o);
+  o = L.o;
   const { Xo, Yo, axisX, zc, Lh, ak, xEnd, turn, yH, band, baseZ, RK } = L;
   const SWEEP = Math.hypot(KC, RK); // farthest any of the arm knuckle reaches from the pin
   const { CrossSection } = wasm;

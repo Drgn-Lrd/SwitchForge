@@ -25,7 +25,7 @@ export const PLATE_DEFAULTS = { size: 'standard', depth: 5.5, face: 2.6, skirt: 
 
 /**
  * @typedef {object} PlateGang
- * @property {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
+ * @property {'toggle'|'decora'|'dcombo'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
  * @property {number} [ports] keystone ports: 1, 2, 3, 4 or 6
  * @property {(import('./lock.js').LabelSpec | null)[]} [portLabels] a label beside each keystone port
  * @property {'right'|'left'} [portSide] which side of a single column the port labels go
@@ -123,7 +123,7 @@ export function buildPlate(wasm, gangs, o) {
         }
       } else if (sw.opening) {
         const ow = sw.opening.w + 0.4, oh = sw.opening.h + 0.4;
-        cuts.push(k.rbox(cx - ow / 2, -oh / 2, cx + ow / 2, oh / 2, -1, D + 1, g.kind === 'decora' ? 1.5 : 1));
+        cuts.push(k.rbox(cx - ow / 2, -oh / 2, cx + ow / 2, oh / 2, -1, D + 1, g.kind === 'decora' || g.kind === 'dcombo' ? 1.5 : 1));
       }
       if (g.kind === 'keystone') {
         const jw = KEYSTONE.w + o.jackFit, jh = KEYSTONE.h + o.jackFit;
@@ -164,7 +164,7 @@ export function buildPlate(wasm, gangs, o) {
         const below = [box[0], box[1], box[2], Math.min(box[3], g.covered[0] - 0.8)];
         const best = above[3] - above[1] >= below[3] - below[1] ? above : below;
         if (best[3] - best[1] < 3.5) {
-          notes.push(`Gang ${i + 1}: the lock covers the plate's label there; put it on the ${g.kind === 'decora' ? 'lid' : 'arm'}${g.kind === 'toggle' ? ', or move the plate label' : ''}.`);
+          notes.push(`Gang ${i + 1}: the lock covers the plate's label there; put it on the ${g.kind === 'toggle' ? 'arm' : 'lid'}${g.kind === 'toggle' ? ', or move the plate label' : ''}.`);
           return;
         }
         box = best;

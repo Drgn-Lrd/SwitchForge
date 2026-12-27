@@ -45,10 +45,17 @@ It runs entirely in your browser: nothing is uploaded.
   on its own and its foot drops into a shallow pocket in the plate's face, which lines it up for gluing, so the plate
   can still print face down. Or pick one piece: the frames are built onto the plate, which then prints face up and
   needs supports under its face.
+- **Turn locks:** a flat lock held by one of the plate's screws, that swivels on it. Turned in, its block stands in
+  the toggle's path and keeps it on (bottom screw) or off (top screw); turned aside, the switch is free. Tighten the
+  screw until it turns stiffly. A duplex-style switch and outlet combo gets one on its middle screw.
+- **Top or bottom hinge:** a full lid on a toggle or Decora can hinge at the top and flip up (or at the bottom and
+  flip down), with the latch at the other end.
+- **Decora switch and outlet combo:** a Decora-size device with a small rocker on top and an outlet under it; its lid
+  covers the rocker and leaves the outlet open.
 - **Joined lock bases:** on the plate you have, the lock bases on each faceplate can be one piece, one strap on the
   plate's screws covering 2, 3 or 4 switches, with each arm or lid still its own print.
 - **Labels on the lock:** on the arm or lid, and on a toggle lock, optional label panels on the strap above or below.
-- **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora, outlet, keystone or blank, in standard, midway or
+- **Printed wall plate (optional):** 1 to 4 gangs, each one toggle, Decora, outlet, combo, keystone or blank, in standard, midway or
   jumbo size, with a label for each gang. It prints face down, so the labels are the first layers on the bed.
 - **Keystone gangs:** 1, 2 or 3 ports in a column, or 4 or 6 in two columns, for network, coax, HDMI or any other
   keystone jack, with a label beside each port (like IN and OUT) and one for the whole gang, or one label above the

@@ -5,13 +5,14 @@
  */
 import { plateSize, gangCenters, STOCK_PLATE_DEPTH, SWITCHES, KEYSTONE, GANG, OUTLET_KINDS } from './dims.js';
 import { buildLock, LOCK_DEFAULTS, pinLength } from './lock.js';
+import { buildSwivel, SWIVEL_DEFAULTS } from './swivel.js';
 import { buildPlate, PLATE_DEFAULTS, gangLabelBox } from './plate.js';
 import { buildTags, TAG_DEFAULTS } from './tags.js';
 import { toMesh } from './geom.js';
 
 /**
  * @typedef {object} GangChoice
- * @property {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
+ * @property {'toggle'|'decora'|'dcombo'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
  * @property {number} ports keystone ports: 1, 2, 3, 4 or 6
  * @property {string[]} portTexts a label for each keystone port
  * @property {'joined'|'separate'|'none'} tags keystone on the plate you have: tags above and below the ports
@@ -21,8 +22,10 @@ import { toMesh } from './geom.js';
  * @property {string} tagBottom label on the bottom tag, or below the ports on a printed plate
  * @property {'right'|'left'} portSide where a single column's port labels go
  * @property {boolean} lock
- * @property {'left'|'right'} hinge
- * @property {'arm'|'full'|'top'|'bottom'} cover toggle: arm or full; Decora: top half, bottom half or full
+ * @property {'left'|'right'|'top'|'bottom'} hinge top and bottom: full lids only
+ * @property {'arm'|'full'|'top'|'bottom'|'swivel'} cover toggle: arm, full or a turn lock (swivel); Decora: top half, bottom half or full;
+ *   switch and outlet combo: a turn lock
+ * @property {'up'|'down'} holds a turn lock keeps the toggle on (up) or off (down)
  * @property {string} armText label on the arm or lid
  * @property {'none'|'below'|'above'|'both'} panel label panels on a toggle lock's strap
  * @property {string} panelText blank: same as the arm
@@ -66,13 +69,14 @@ export function defaultLabelSet() {
  * @property {number} pinBase filament pin hole in the frame's knuckles, mm
  * @property {number} pinArm filament pin hole in the arm's knuckle, mm
  * @property {number} strapT strap thickness, mm
+ * @property {number} swivelH how far a turn lock's block stands out, mm
  */
 
 /** @param {string} kind @returns {LockSet} */
 export function defaultLockSet(kind) {
-  return kind === 'decora'
-    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: 0.45, reach: 6, latchStyle: 'slim', tabDir: 'auto', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 }
-    : { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, coverFrac: 0.45, reach: 6, latchStyle: 'slim', tabDir: 'side', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4 };
+  return kind === 'decora' || kind === 'dcombo'
+    ? { armHeight: 7, fullHeight: 7, windowW: 34, windowH: 67.4, armW: 0, coverFrac: kind === 'dcombo' ? 0.4 : 0.45, reach: 6, latchStyle: 'slim', tabDir: 'auto', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4, swivelH: 7 }
+    : { armHeight: 4, fullHeight: 10, windowW: 16, windowH: 32, armW: 8, coverFrac: 0.45, reach: 6, latchStyle: 'slim', tabDir: 'side', latch: 0.5, hingePin: 'printed', pinBase: 1.95, pinArm: 2.05, strapT: 2.4, swivelH: kind === 'combo' ? 6 : 7 };
 }
 
 export const BED = { x: 270, y: 270 }; // Snapmaker U1
@@ -81,9 +85,9 @@ export const BED = { x: 270, y: 270 }; // Snapmaker U1
 export const LABEL_PICKS = ['Ring {cctv}', 'Hue {smart-bulb}', 'Internet {house-wifi}'];
 
 /** @returns {GangChoice} */
-export function newGang(kind = /** @type {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} */ ('toggle')) {
+export function newGang(kind = /** @type {'toggle'|'decora'|'dcombo'|'blank'|'keystone'|'duplex'|'single'|'combo'} */ ('toggle')) {
   return {
-    kind, lock: kind === 'toggle' || kind === 'decora', hinge: 'right', cover: kind === 'decora' ? 'bottom' : 'arm', armText: 'Ring {cctv}', panel: 'none', panelText: '',
+    kind, lock: kind === 'toggle' || kind === 'decora' || kind === 'dcombo', hinge: 'right', cover: kind === 'decora' ? 'bottom' : kind === 'dcombo' ? 'top' : kind === 'combo' ? 'swivel' : 'arm', holds: 'up', armText: 'Ring {cctv}', panel: 'none', panelText: '',
     plateText: '', labelOn: 'lock', platePos: 'below', ports: 2, portTexts: ['IN', 'OUT', '', '', '', ''], portSide: 'right',
     tags: 'joined', tagHold: 'ring', tagTop: 'Internet {house-wifi}', tagBottom: '', portLabelStyle: 'beside',
     lockSet: defaultLockSet(kind),
@@ -97,8 +101,9 @@ export function upgradeGang(g) {
   const d = newGang(g?.kind ?? 'toggle');
   const out = { ...d, ...g };
   if (!Array.isArray(out.portTexts)) out.portTexts = d.portTexts;
-  if (out.hinge !== 'left' && out.hinge !== 'right') out.hinge = 'left';
-  if (!['arm', 'full', 'top', 'bottom'].includes(out.cover)) out.cover = d.cover;
+  if (!['left', 'right', 'top', 'bottom'].includes(out.hinge)) out.hinge = 'left';
+  if (!['arm', 'full', 'top', 'bottom', 'swivel'].includes(out.cover)) out.cover = d.cover;
+  if (out.holds !== 'down') out.holds = 'up';
   if (out.labelOn !== 'plate') out.labelOn = 'lock';
   if (!['joined', 'separate', 'none'].includes(out.tags)) out.tags = 'joined';
   if (out.tagHold !== 'screw') out.tagHold = 'ring';
@@ -151,11 +156,12 @@ export function plateLayout(n, size) {
 
 /** @param {Settings} s @param {GangChoice} g @param {number} [inPlate] gangs on this gang's plate @returns {import('./lock.js').LockOptions} */
 export function lockOptions(s, g, inPlate = s.gangs.length) {
-  const kind = g.kind === 'decora' ? 'decora' : 'toggle';
+  const kind = g.kind === 'decora' || g.kind === 'dcombo' ? 'decora' : 'toggle';
   const base = LOCK_DEFAULTS[kind];
   let cover = g.cover;
   if (kind === 'toggle' && cover !== 'full') cover = 'arm';
   if (kind === 'decora' && cover === 'arm') cover = 'bottom';
+  if (g.kind === 'dcombo') cover = 'top'; // a lid over the small rocker on top; the outlet under it stays open
   const L = g.lockSet ?? defaultLockSet(kind);
   /** @type {import('./lock.js').LockOptions} */
   const o = {
@@ -168,7 +174,7 @@ export function lockOptions(s, g, inPlate = s.gangs.length) {
     armHeight: kind === 'toggle' && cover === 'full' ? L.fullHeight : L.armHeight,
     coverFrac: L.coverFrac,
     cover,
-    hinge: g.hinge === 'left' ? 'left' : 'right',
+    hinge: g.hinge === 'left' ? 'left' : (g.hinge === 'top' || g.hinge === 'bottom') && cover === 'full' ? g.hinge : 'right',
     maxHalf: inPlate > 1 ? GANG / 2 - 0.2 : Infinity,
     pinBase: L.pinBase,
     pinArm: L.pinArm,
@@ -286,11 +292,29 @@ export function buildAll(wasm, s, cache = new Map()) {
         : `The plate’s screws go through ${g.tags === 'separate' && res.parts.length > 1 ? 'the tags' : 'it'}, so use screws about 1/16 in (2 mm) longer if yours are short.`}`, kind: 'ok' });
       return;
     }
-    if (OUTLET_KINDS.includes(g.kind) && !s.printPlate) {
+    const swivel = g.lock && (g.kind === 'combo' || (g.kind === 'toggle' && g.cover === 'swivel'));
+    if (swivel) {
+      const onLock = !(s.printPlate && g.labelOn === 'plate');
+      const so = { ...SWIVEL_DEFAULTS, kind: /** @type {'toggle'|'combo'} */ (g.kind === 'combo' ? 'combo' : 'toggle'), holds: g.holds === 'down' ? /** @type {const} */ ('down') : /** @type {const} */ ('up'), blockH: g.lockSet?.swivelH ?? SWIVEL_DEFAULTS.blockH };
+      const res = buildSwivel(wasm, so, labelSpec(g, onLock ? g.armText : ''));
+      for (const note of res.notes) info.push({ text: tag(i) + note, kind: 'warn' });
+      const L = res.layout;
+      covered[i] = [L.strap[1], L.strap[3]];
+      if (onLock && g.armText.trim()) rooms[i].push(L.armArea[3] - L.armArea[1]);
+      const label = n > 1 ? ` (gang ${i + 1})` : '';
+      for (const p of res.parts) {
+        parts.push({ ...p, offset: [xs[i], ys[i], depth] });
+        out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
+      }
+      const screw = so.kind === 'combo' ? 'the middle screw, under the switch' : so.holds === 'down' ? 'the top screw' : 'the bottom screw';
+      info.push({ text: `${tag(i)}Turn lock: it goes on ${screw}, which goes through it, so use a screw about 1/8 in (3 mm) longer. Tighten the screw until the lock turns stiffly. Turned in, it keeps the switch ${so.holds === 'down' ? 'off (down)' : 'on (up)'}; turn it aside either way to flip the switch. Turned aside, it reaches ${L.swing.toFixed(0)} mm from the screw.`, kind: 'ok' });
+      if (g.kind !== 'combo') return;
+    }
+    if (OUTLET_KINDS.includes(g.kind) && !s.printPlate && !swivel) {
       info.push({ text: `${tag(i)}${SWITCHES[g.kind].name}: labels for outlets go on a printed plate; tick Print a new wall plate.`, kind: 'wip' });
       return;
     }
-    if (g.kind === 'blank' || g.kind === 'keystone' || OUTLET_KINDS.includes(g.kind) || !g.lock) return;
+    if (swivel || g.kind === 'blank' || g.kind === 'keystone' || OUTLET_KINDS.includes(g.kind) || !g.lock) return;
     const o = lockOptions(s, g, lay.gangs[i].inPlate);
     const onLock = !(s.printPlate && g.labelOn === 'plate');
     const res = buildLock(wasm, o, { arm: labelSpec(g, onLock ? g.armText : ''), panel: labelSpec(g, g.panelText) });
@@ -319,7 +343,7 @@ export function buildAll(wasm, s, cache = new Map()) {
       out.push({ name: p.name + label, pieces: p.pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
     }
     pins++;
-    const lid = g.kind === 'decora' || o.cover === 'full' ? 'a lid' : 'an arm';
+    const lid = o.kind === 'decora' || o.cover === 'full' ? 'a lid' : 'an arm';
     const pinText = o.hingePin === 'printed'
       ? `The ${lid.slice(lid.indexOf(' ') + 1)}'s printed hinge pins snap down the slots in the frame's knuckles, once, and then it turns.`
       : `The hinge pin is a ${pinLength(o)} mm piece of 1.75 mm filament.`;
@@ -370,7 +394,7 @@ export function buildAll(wasm, s, cache = new Map()) {
         if (labels.length) { const lb = keep(wasm.Manifold.union(labels)); pieces.push({ name: 'Panel label', wall: toMesh(lb), print: toMesh(lb), filament: 2 }); }
         parts.push({ name: `Lock bases, ${label}`, role: 'base', pieces, hinge: null, offset: [0, ys[start], depth] });
         out.push({ name: `Lock bases (${label})`, pieces: pieces.map((q) => ({ name: q.name, positions: q.print.positions, indices: q.print.indices, filament: q.filament })) });
-        info.push({ text: `The lock bases on ${label} are one piece, on the plate's screws. Each ${s.gangs[start].kind === 'decora' ? 'lid' : 'arm'} still prints on its own.`, kind: 'ok' });
+        info.push({ text: `The lock bases on ${label} are one piece, on the plate's screws. Each ${s.gangs[start].kind === 'toggle' && s.gangs[start].cover !== 'full' ? 'arm' : 'lid'} still prints on its own.`, kind: 'ok' });
       } finally {
         for (const m of made) { try { m.delete(); } catch { /* gone */ } }
       }
@@ -394,19 +418,21 @@ export function buildAll(wasm, s, cache = new Map()) {
       info.push({ text: `The checks between ${names} are off, since you said they go on different faceplates.`, kind: 'wip', fixes: [{ label: 'Check them again', unignore: pair }] });
       continue;
     }
-    const lidOf = (/** @type {number} */ i) => (s.gangs[i].kind === 'decora' || s.gangs[i].cover === 'full' ? 'lid' : 'arm');
+    const lidOf = (/** @type {number} */ i) => (s.gangs[i].kind !== 'toggle' || s.gangs[i].cover === 'full' ? 'lid' : 'arm');
     // a hinge that faces the neighbor can move to the far side
     /** @type {{ label: string, set?: { gang: number, key: string, where: 'gang'|'lock', value: any }[], ignore?: string, unignore?: string }[]} */
     const fixes = [];
     if (a.hinge === 'right') fixes.push({ label: `Hinge gang ${a.i + 1} on the left`, set: [{ gang: a.i, where: 'gang', key: 'hinge', value: 'left' }] });
     if (b.hinge === 'left') fixes.push({ label: `Hinge gang ${b.i + 1} on the right`, set: [{ gang: b.i, where: 'gang', key: 'hinge', value: 'right' }] });
+    // a full lid can hinge at the top instead, and flip up out of its neighbor's way
+    for (const t of [a, b]) if (s.gangs[t.i].cover === 'full' && t.hinge !== 'top' && t.hinge !== 'bottom') fixes.push({ label: `Hinge gang ${t.i + 1} at the top`, set: [{ gang: t.i, where: 'gang', key: 'hinge', value: 'top' }] });
     const ignoreFix = { label: 'They go on different faceplates: ignore', ignore: pair };
     if (!a.arm || !b.arm || !a.axis || !b.axis) continue;
     // a finger tab that sticks out toward the neighbor can turn up or down, or get shorter
     const tabFixes = [];
     for (const t of [a.hinge === 'left' ? a : null, b.hinge === 'right' ? b : null]) {
       if (!t || t.tabDir !== 'side' || t.reachMm <= 0) continue;
-      if (s.gangs[t.i].kind === 'decora')
+      if (s.gangs[t.i].kind === 'decora' || s.gangs[t.i].kind === 'dcombo')
       for (const dir of ['up', 'down']) tabFixes.push({ label: `Turn gang ${t.i + 1}'s finger tab ${dir}`, set: [{ gang: t.i, where: 'lock', key: 'tabDir', value: dir }] });
       const half = Math.floor(t.reachMm / 2);
       tabFixes.push({ label: `Finger tab on gang ${t.i + 1}: ${half} mm`, set: [{ gang: t.i, where: 'lock', key: 'reach', value: half }] });
@@ -425,7 +451,7 @@ export function buildAll(wasm, s, cache = new Map()) {
   const stockPlates = [];
   const plateOpts = { ...PLATE_DEFAULTS, size: s.plateSize, depth, face: s.plate.face, jackPanel: s.plate.jackPanel, jackFit: s.plate.jackFit, faceUp: builtOn.length > 0, frames: builtOn };
   if (s.printPlate) {
-    const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora') ? (g.labelOn === 'plate' ? g.armText : '')
+    const plateText = (/** @type {GangChoice} */ g) => (g.lock && (g.kind === 'toggle' || g.kind === 'decora' || g.kind === 'dcombo') ? (g.labelOn === 'plate' ? g.armText : '')
       : (g.kind === 'keystone' || OUTLET_KINDS.includes(g.kind)) && g.portLabelStyle === 'aboveBelow' ? '' : g.plateText);
     const gangs = s.gangs.map((g, i) => ({ kind: g.kind, label: labelSpec(g, plateText(g)), labelPos: g.platePos, covered: covered[i], pocket: pockets[i], ports: g.ports, portSide: g.portSide, portLabels: g.kind === 'keystone' && g.portLabelStyle !== 'aboveBelow' ? g.portTexts.slice(0, g.ports).map((t) => labelSpec(g, t)) : [],
       aboveBelow: (g.kind === 'keystone' || OUTLET_KINDS.includes(g.kind)) && g.portLabelStyle === 'aboveBelow' ? [labelSpec(g, g.tagTop), labelSpec(g, g.tagBottom)] : undefined }));

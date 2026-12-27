@@ -37,6 +37,11 @@ export const SWITCHES = {
     screwGap: 3.28125 * IN, // box mount, like data and phone plates
     opening: null,
   },
+  dcombo: {
+    name: 'Decora switch and outlet combo',
+    screwGap: 3.8125 * IN, // a Decora-size device: a small rocker on top and an outlet under it, in a Decora opening
+    opening: { w: 33.3, h: 66.7 },
+  },
   duplex: {
     name: 'Duplex outlet',
     screwGap: 0, // one screw, in the middle between the two outlets

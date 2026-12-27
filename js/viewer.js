@@ -35,7 +35,7 @@ function geometry(m) {
 /**
  * @typedef {object} ViewSwitch
  * @property {number} x gang center
- * @property {'toggle'|'decora'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
+ * @property {'toggle'|'decora'|'dcombo'|'blank'|'keystone'|'duplex'|'single'|'combo'} kind
  * @property {number} [ports]
  */
 
@@ -202,6 +202,21 @@ export class Viewer {
       // the rocker, its top half pressed in and its bottom half standing out
       const r = block(op.w - 0.8, op.h - 0.8, D - 0.6, D + 2.4, mat, sw.x, sw.y ?? 0);
       r.rotation.x = -0.035;
+    } else if (sw.kind === 'dcombo') {
+      // a Decora-size device: a small rocker on top and an outlet face under it
+      const y0 = sw.y ?? 0;
+      block(op.w, op.h, 0, D - 0.3, bodyMat, sw.x, y0);
+      block(op.w - 0.8, op.h - 0.8, D - 0.6, D + 0.6, mat, sw.x, y0);
+      const rH = op.h * 0.36;
+      const r = block(op.w - 3, rH, D + 0.6, D + 2.2, mat, sw.x, y0 + op.h / 2 - 1.5 - rH / 2);
+      r.rotation.x = -0.04;
+      const oy = y0 - op.h * 0.18;
+      block(2.2, 7.5, D + 0.5, D + 0.62, dark, sw.x - 6.3, oy + 3);
+      block(2.2, 6.4, D + 0.5, D + 0.62, dark, sw.x + 6.3, oy + 3);
+      const gnd = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 0.12, 20), dark);
+      gnd.rotation.x = Math.PI / 2;
+      gnd.position.set(sw.x, oy - 6.5, D + 0.57);
+      g.add(gnd);
     } else if (receptacleHoles(sw.kind)) {
       const rh = /** @type {{ ys: number[], d: number, flats: number }} */ (receptacleHoles(sw.kind));
       const y0 = sw.y ?? 0;
