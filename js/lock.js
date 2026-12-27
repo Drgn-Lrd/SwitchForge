@@ -13,7 +13,7 @@
  */
 import { SWITCHES, SCREW } from './dims.js';
 import { makeKit, toMesh, rot2, rotBox } from './geom.js';
-import { labelShape, labelSolid, labelCenter, placeLabel } from './label.js';
+import { labelSolid, placeLabel, fitLabel } from './label.js';
 
 /**
  * @typedef {object} LockOptions
@@ -393,10 +393,18 @@ export function buildLock(wasm, o, labels) {
     if (labels.arm?.text.trim()) {
       const A = L.armArea;
       const spec = labels.arm;
-      const shape = labelShape(spec.text, spec.style, { maxW: A[2] - A[0], maxH: Math.min(spec.maxH, A[3] - A[1]) });
-      if (shape) {
+      // the arm's or lid's free end is rounded: keep the label 1/4 mm in from those corners too
+      const rr = Math.min(3, L.bandH / 2);
+      const corners = [band[0] + rr, band[1] - rr].map((cy, j) => {
+        const c = rot2(xEnd - rr, cy, turn);
+        const out = rot2(1, j === 0 ? -1 : 1, turn);
+        return { c, r: rr, dx: Math.sign(out[0]), dy: Math.sign(out[1]) };
+      });
+      const fit = fitLabel(spec.text, spec.style, A, spec.maxH, spec.align, corners);
+      const shape = fit?.shape;
+      if (fit && shape) {
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
-        const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(A, shape, spec.align), spec.depth + 0.01));
+        const solid = k.keep(labelSolid(wasm, shape, spec.style, fit.cx, fit.cy, spec.depth + 0.01));
         const r = placeLabel(k, arm, solid, L.armTop, spec);
         arm = r.body;
         armLabel = r.label;
@@ -410,9 +418,12 @@ export function buildLock(wasm, o, labels) {
       const B = p.box;
       const m = 1;
       const inner = p.where === 'below' ? [B[0] + m, B[1] + m, B[2] - m, B[3] - 0.25] : [B[0] + m, B[1] + 0.25, B[2] - m, B[3] - m];
-      const shape = labelShape(spec.text, spec.style, { maxW: inner[2] - inner[0], maxH: Math.min(spec.maxH, inner[3] - inner[1]) });
-      if (!shape) continue;
-      const solid = k.keep(labelSolid(wasm, shape, spec.style, ...labelCenter(inner, shape, spec.align), spec.depth + 0.01));
+      // the strap's outer corners at the panel's end are rounded (3 mm)
+      const ye = p.where === 'below' ? B[1] : B[3], sy = p.where === 'below' ? -1 : 1;
+      const corners = [[B[0] + 3, -1], [B[2] - 3, 1]].map(([cx, dx]) => ({ c: [cx, ye - sy * 3], r: 3, dx, dy: sy }));
+      const fit = fitLabel(spec.text, spec.style, inner, spec.maxH, spec.align, corners);
+      if (!fit) continue;
+      const solid = k.keep(labelSolid(wasm, fit.shape, spec.style, fit.cx, fit.cy, spec.depth + 0.01));
       const r = placeLabel(k, base, solid, o.strapT, spec);
       base = r.body;
       if (r.label) panelLabels.push(r.label);

@@ -7,7 +7,7 @@
  */
 import { SWITCHES, SCREW } from './dims.js';
 import { makeKit, toMesh } from './geom.js';
-import { labelShape, labelSolid, labelCenter, placeLabel } from './label.js';
+import { labelSolid, placeLabel, fitLabel } from './label.js';
 
 /**
  * @typedef {object} SwivelOptions
@@ -84,11 +84,15 @@ export function buildSwivel(wasm, o, label) {
     let lab = null;
     if (label?.text.trim()) {
       const A = L.armArea;
-      const shape = labelShape(label.text, label.style, { maxW: A[2] - A[0], maxH: Math.min(label.maxH, A[3] - A[1]) });
-      if (shape) {
+      // the block's corners are rounded (2 mm): keep the label 1/4 mm in from them too
+      const B = L.blockW;
+      const corners = [[B[0] + 2, B[1] + 2, -1, -1], [B[2] - 2, B[1] + 2, 1, -1], [B[2] - 2, B[3] - 2, 1, 1], [B[0] + 2, B[3] - 2, -1, 1]].map(([x, y, dx, dy]) => ({ c: [x, y], r: 2, dx, dy }));
+      const fit = fitLabel(label.text, label.style, A, label.maxH, label.align, corners);
+      const shape = fit?.shape;
+      if (fit && shape) {
         if (shape.missing.length) notes.push(`Unknown icon: ${shape.missing.map((m) => `{${m}}`).join(', ')}.`);
         if (shape.height < 3) notes.push('The turn lock’s label is under 3 mm tall; fewer words will print sharper.');
-        const solid = k.keep(labelSolid(wasm, shape, label.style, ...labelCenter(A, shape, label.align), label.depth + 0.01));
+        const solid = k.keep(labelSolid(wasm, shape, label.style, fit.cx, fit.cy, label.depth + 0.01));
         const r = placeLabel(k, body, solid, o.blockH, label);
         body = r.body;
         lab = r.label;

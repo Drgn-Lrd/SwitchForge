@@ -449,3 +449,40 @@ export function placeLabel(k, body, solid, faceZ, spec) {
   const label = spec.mode === 'inlay' ? k.keep(placed.intersect(body)) : null;
   return { body: k.keep(body.subtract(placed)), label };
 }
+
+/**
+ * @typedef {object} RoundCorner a rounded corner of the face a label sits on
+ * @property {number[]} c the corner's center of rounding
+ * @property {number} r its radius
+ * @property {number} dx which way the corner points across: 1 or -1
+ * @property {number} dy which way the corner points up or down: 1 or -1
+ */
+/**
+ * A label that fits its box and stays 1/4 mm in from the face's rounded corners too, not only its straight edges:
+ * where the outline reaches into a rounded corner, the label is made smaller until it clears.
+ * @param {string} text @param {LabelStyle} style @param {number[]} box [x0, y0, x1, y1], already 1/4 mm in from the edges
+ * @param {number} maxH @param {LabelAlign | undefined} align @param {RoundCorner[]} corners
+ * @returns {{ shape: LabelShape, cx: number, cy: number } | null}
+ */
+export function fitLabel(text, style, box, maxH, align, corners) {
+  const b = [...box];
+  for (let i = 0; i < 40; i++) {
+    const shape = labelShape(text, style, { maxW: b[2] - b[0], maxH: Math.min(maxH, b[3] - b[1]) });
+    if (!shape) return null;
+    const [cx, cy] = labelCenter(b, shape, align);
+    let worst = 0, side = 0;
+    for (const ring of shape.rings) for (const [px, py] of ring) {
+      const x = px + cx, y = py + cy;
+      for (const k of corners) {
+        const ox = (x - k.c[0]) * k.dx, oy = (y - k.c[1]) * k.dy;
+        if (ox <= 0 || oy <= 0) continue;
+        const over = Math.hypot(ox, oy) - (k.r - 0.25 - Math.max(0, style.thicken ?? 0)); // the outline grows by thicken
+        if (over > worst) { worst = over; side = k.dx; }
+      }
+    }
+    if (worst <= 0.005 || i === 39) return { shape, cx, cy };
+    // move the label's space in from that end: aligned labels slide over, and long ones get a little smaller
+    if (side > 0) b[2] -= worst + 0.05; else b[0] += worst + 0.05;
+  }
+  return null;
+}

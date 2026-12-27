@@ -510,6 +510,30 @@ await test('Max makes the label as tall as the arm allows and follows the arm wi
     assert(h > w - 0.5 - 0.35 && h <= w - 0.5 + 0.02, `arm ${w} mm: label ${h.toFixed(2)} mm tall`);
   }
 });
+await test('a long label stays 1/4 mm in from the rounded end of the arm or lid, not just its straight edges', () => {
+  for (const [kind, cover, hinge] of /** @type {const} */ ([['toggle', 'arm', 'right'], ['toggle', 'arm', 'left'], ['decora', 'bottom', 'right'], ['toggle', 'full', 'top']])) for (const h of ['left', 'center', 'right']) {
+    const s = structuredClone(DEFAULT_SETTINGS);
+    s.gangs = [Object.assign(newGang(kind), { cover, hinge, armText: 'Ring {cctv} Ring' })];
+    Object.assign(s.gangs[0].labelSet, { letterMax: true, alignH: h });
+    const r = buildAll(wasm, s);
+    if (!NC) return;
+    const o = lockOptions(s, s.gangs[0]);
+    const L = lockLayout(o);
+    const rr = Math.min(3, L.bandH / 2);
+    const arm = /** @type {any} */ (r.parts.find((p) => p.role === 'arm'));
+    const lab = arm.pieces.find((/** @type {any} */ q) => q.filament === 2);
+    assert(lab, 'no label');
+    let worst = -Infinity;
+    for (let j = 0; j < lab.wall.positions.length; j += 3) {
+      const [lx, ly] = rot2(lab.wall.positions[j], lab.wall.positions[j + 1], -L.turn);
+      for (const cy of [L.band[0] + rr, L.band[1] - rr]) {
+        const ox = lx - (L.xEnd - rr), oy = (ly - cy) * (cy < (L.band[0] + L.band[1]) / 2 ? -1 : 1);
+        if (ox > 0 && oy > 0) worst = Math.max(worst, Math.hypot(ox, oy) - (rr - 0.25));
+      }
+    }
+    assert(worst < 0.03, `${kind} ${cover} hinge ${hinge}, ${h}: the label reaches ${worst.toFixed(2)} mm into the rounded end's margin`);
+  }
+});
 await test('labels line up left, right, top and bottom in their space', () => {
   const s = structuredClone(DEFAULT_SETTINGS);
   s.gangs = [newGang('toggle')];
